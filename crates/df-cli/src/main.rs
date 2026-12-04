@@ -71,6 +71,9 @@ enum Commands {
     Audit {
         #[arg(long, default_value = DEFAULT_PROPS_DIR)]
         props_dir: PathBuf,
+        /// Emit compact summary JSON (counts + only failed areas) for lightweight WebUI consumers
+        #[arg(long)]
+        summary: bool,
     },
     /// Low-level pristine property manipulation
     Prop {
@@ -79,12 +82,35 @@ enum Commands {
         #[command(subcommand)]
         action: PropAction,
     },
-    /// Show current runtime status, live SDK, arch, and SUSFS state
+    /// Show current runtime status, live SDK, arch, active profile, and SUSFS state
     Status {
         #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
         config: PathBuf,
         #[arg(long, default_value = DEFAULT_PROPS_DIR)]
         props_dir: PathBuf,
+    },
+    /// List and validate available device profiles
+    Profiles {
+        #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
+        config: PathBuf,
+        #[arg(long, default_value = DEFAULT_PROPS_DIR)]
+        props_dir: PathBuf,
+        #[command(subcommand)]
+        action: ProfilesAction,
+    },
+    /// Read or update runtime config.toml cleanly via CLI/WebUI
+    Config {
+        #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
+        config: PathBuf,
+        #[arg(long, default_value = DEFAULT_PROPS_DIR)]
+        props_dir: PathBuf,
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Read boot/service logs and runtime state snapshots
+    Logs {
+        #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
+        config: PathBuf,
     },
 }
 
@@ -93,6 +119,45 @@ enum PropAction {
     Get { name: String },
     Set { name: String, value: String },
     Del { name: String },
+}
+
+#[derive(Subcommand)]
+enum ProfilesAction {
+    List,
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    Get,
+    Set {
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long, value_enum)]
+        abi_mode: Option<AbiMode>,
+        #[arg(long)]
+        sync_system_build_prop: Option<bool>,
+        #[arg(long)]
+        enable_susfs: Option<bool>,
+        #[arg(long)]
+        hide_translator_maps: Option<bool>,
+        #[arg(long)]
+        spoof_proc_hw: Option<bool>,
+        #[arg(long)]
+        spoof_battery: Option<bool>,
+        #[arg(long)]
+        zygisk_enabled: Option<bool>,
+        #[arg(long)]
+        spoof_uname: Option<bool>,
+        #[arg(long)]
+        spoof_supported_abis_jni: Option<bool>,
+        #[arg(long)]
+        spoof_gpu: Option<bool>,
+        #[arg(long)]
+        spoof_sensors: Option<bool>,
+        /// Comma-separated list of target packages (e.g. "pkg.a,pkg.b" or "*")
+        #[arg(long)]
+        target_packages: Option<String>,
+    },
 }
 
 #[derive(Serialize)]
@@ -117,9 +182,60 @@ struct StatusReport {
     arch: &'static str,
     live_sdk: Option<u32>,
     config_path: String,
+    configured_profile: String,
+    resolved_profile_id: Option<String>,
     effective_abi_mode: AbiMode,
     susfs: df_vfs::SusfsStatus,
     last_state_exists: bool,
+    live_model: Option<String>,
+    live_fingerprint: Option<String>,
+    zygisk_enabled: bool,
+}
+
+#[derive(Serialize)]
+struct ProfileSummary {
+    id: String,
+    name: String,
+    path: String,
+    target_sdk: u32,
+    arch: String,
+    brand: String,
+    model: String,
+    device: String,
+    fingerprint: String,
+    soc: Option<String>,
+    gpu_name: Option<String>,
+    ram_kb: Option<u64>,
+    cpu_cores: Option<u32>,
+    battery_level: Option<u32>,
+    valid_for_live_sdk: bool,
+    issues: Vec<df_profile::CoherenceIssue>,
+    active: bool,
+}
+
+#[derive(Serialize)]
+struct AuditSummaryReport {
+    total_areas: usize,
+    clean_areas: usize,
+    failed_areas: usize,
+    ok: bool,
+    failed_reports: Vec<df_prop::AreaAuditReport>,
+}
+
+#[derive(Serialize)]
+struct ConfigUpdateReport {
+    config: RuntimeConfig,
+    zygisk_policy_refreshed: bool,
+    reboot_required: bool,
+}
+
+#[derive(Serialize)]
+struct LogsReport {
+    runtime_dir: String,
+    post_fs_data_log: Option<String>,
+    service_log: Option<String>,
+    state_json: Option<String>,
+    zygisk_json: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -258,31 +374,7 @@ fn run(cli: Cli) -> Result<(), String> {
 
             // Emit compact Zygisk runtime policy JSON
             let zygisk_policy_path = if !dry_run {
-                let hw = prof.hardware.as_ref();
-                let policy = ZygiskRuntimePolicy {
-                    enabled: cfg.zygisk.enabled,
-                    spoof_uname: cfg.zygisk.spoof_uname,
-                    uname_machine: prof
-                        .kernel
-                        .as_ref()
-                        .map(|k| k.uname_machine.clone())
-                        .unwrap_or_else(|| "aarch64".into()),
-                    uname_release: prof.kernel.as_ref().map(|k| k.uname_release.clone()),
-                    spoof_supported_abis_jni: cfg.zygisk.spoof_supported_abis_jni,
-                    abilist: prof.abi.abilist.clone(),
-                    abilist64: prof.abi.abilist64.clone(),
-                    abilist32: prof.abi.abilist32.clone(),
-                    spoof_gpu: cfg.zygisk.spoof_gpu,
-                    spoof_sensors: cfg.zygisk.spoof_sensors,
-                    vulkan_vendor_id: hw.and_then(|h| h.vulkan_vendor_id),
-                    vulkan_device_id: hw.and_then(|h| h.vulkan_device_id),
-                    vulkan_device_type: hw.and_then(|h| h.vulkan_device_type),
-                    vulkan_device_name: hw.and_then(|h| h.vulkan_device_name.clone()),
-                    gles_vendor: hw.and_then(|h| h.gles_vendor.clone()),
-                    gles_renderer: hw.and_then(|h| h.gles_renderer.clone()),
-                    gles_version: hw.and_then(|h| h.gles_version.clone()),
-                    target_packages: cfg.zygisk.target_packages.clone(),
-                };
+                let policy = ZygiskRuntimePolicy::from_config_and_profile(&cfg, &prof);
                 let zpath = runtime_dir.join("zygisk.json");
                 if let Ok(text) = serde_json::to_string_pretty(&policy) {
                     if fs::write(&zpath, text).is_ok() {
@@ -403,27 +495,38 @@ fn run(cli: Cli) -> Result<(), String> {
                 )
             })
         }
-        Commands::Audit { props_dir } => {
+        Commands::Audit { props_dir, summary } => {
             let store = PropStore::open(&props_dir).map_err(|e| e.to_string())?;
             let reports = store.audit_all().map_err(|e| e.to_string())?;
             let failed = reports.iter().filter(|r| !r.ok).count();
-            print_out(json, &reports, || {
-                let mut out = format!(
-                    "audited {} property area(s): {} clean, {} failed",
-                    reports.len(),
-                    reports.len() - failed,
-                    failed
-                );
-                for r in &reports {
-                    if !r.ok {
-                        out.push_str(&format!("\n  [FAIL] {}:", r.area_name));
-                        for f in &r.findings {
-                            out.push_str(&format!("\n    - [{}] {}", f.code, f.detail));
+            if summary && json {
+                let sum = AuditSummaryReport {
+                    total_areas: reports.len(),
+                    clean_areas: reports.len() - failed,
+                    failed_areas: failed,
+                    ok: failed == 0,
+                    failed_reports: reports.into_iter().filter(|r| !r.ok).collect(),
+                };
+                print_out(true, &sum, String::new)?;
+            } else {
+                print_out(json, &reports, || {
+                    let mut out = format!(
+                        "audited {} property area(s): {} clean, {} failed",
+                        reports.len(),
+                        reports.len() - failed,
+                        failed
+                    );
+                    for r in &reports {
+                        if !r.ok {
+                            out.push_str(&format!("\n  [FAIL] {}:", r.area_name));
+                            for f in &r.findings {
+                                out.push_str(&format!("\n    - [{}] {}", f.code, f.detail));
+                            }
                         }
                     }
-                }
-                out
-            })?;
+                    out
+                })?;
+            }
             if failed > 0 {
                 return Err(format!("{failed} property area(s) failed forensic audit"));
             }
@@ -460,31 +563,289 @@ fn run(cli: Cli) -> Result<(), String> {
         }
         Commands::Status { config, props_dir } => {
             let cfg = RuntimeConfig::load_or_default(&config)?;
-            let live_sdk = PropStore::open(&props_dir)
+            let store = PropStore::open(&props_dir).ok();
+            let live_sdk = store.as_ref().and_then(read_live_sdk);
+            let live_model = store
+                .as_ref()
+                .and_then(|s| s.get("ro.product.model").ok().flatten())
+                .map(|e| e.value);
+            let live_fingerprint = store
+                .as_ref()
+                .and_then(|s| s.get("ro.build.fingerprint").ok().flatten())
+                .map(|e| e.value);
+            let resolved_profile_id = cfg
+                .resolve_profile_path(live_sdk)
                 .ok()
-                .and_then(|s| read_live_sdk(&s));
+                .and_then(|p| Profile::from_file(&p).ok())
+                .map(|p| p.meta.id);
             let state_path = PathBuf::from(&cfg.runtime_dir).join("state.json");
             let report = StatusReport {
                 version: env!("CARGO_PKG_VERSION"),
                 arch: std::env::consts::ARCH,
                 live_sdk,
                 config_path: config.display().to_string(),
+                configured_profile: cfg.profile.clone(),
+                resolved_profile_id,
                 effective_abi_mode: cfg.effective_abi_mode(),
                 susfs: detect_susfs(),
                 last_state_exists: state_path.is_file(),
+                live_model,
+                live_fingerprint,
+                zygisk_enabled: cfg.zygisk.enabled,
             };
             print_out(json, &report, || {
                 format!(
-                    "droidfackerd {} ({}) | live_sdk={:?} | abi_mode={:?} | susfs_loaded={}",
+                    "droidfackerd {} ({}) | live_sdk={:?} | profile={} ({:?}) | abi_mode={:?} | susfs_loaded={}",
                     report.version,
                     report.arch,
                     report.live_sdk,
+                    report.configured_profile,
+                    report.resolved_profile_id,
                     report.effective_abi_mode,
                     report.susfs.loaded
                 )
             })
         }
+        Commands::Profiles {
+            config,
+            props_dir,
+            action,
+        } => match action {
+            ProfilesAction::List => {
+                let cfg = RuntimeConfig::load_or_default(&config)?;
+                let live_sdk = PropStore::open(&props_dir)
+                    .ok()
+                    .and_then(|s| read_live_sdk(&s));
+                let active_id = cfg
+                    .resolve_profile_path(live_sdk)
+                    .ok()
+                    .and_then(|p| Profile::from_file(&p).ok())
+                    .map(|p| p.meta.id);
+                let summaries = list_profiles(&cfg, live_sdk, active_id.as_deref())?;
+                print_out(json, &summaries, || {
+                    summaries
+                        .iter()
+                        .map(|p| {
+                            format!(
+                                "{} [sdk={} {}] {} ({})",
+                                if p.active { "*" } else { " " },
+                                p.target_sdk,
+                                if p.valid_for_live_sdk { "ok" } else { "mismatch" },
+                                p.id,
+                                p.name
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+            }
+        },
+        Commands::Config {
+            config,
+            props_dir,
+            action,
+        } => match action {
+            ConfigAction::Get => {
+                let cfg = RuntimeConfig::load_or_default(&config)?;
+                print_out(json, &cfg, || {
+                    toml::to_string_pretty(&cfg).unwrap_or_default()
+                })
+            }
+            ConfigAction::Set {
+                profile,
+                abi_mode,
+                sync_system_build_prop,
+                enable_susfs,
+                hide_translator_maps,
+                spoof_proc_hw,
+                spoof_battery,
+                zygisk_enabled,
+                spoof_uname,
+                spoof_supported_abis_jni,
+                spoof_gpu,
+                spoof_sensors,
+                target_packages,
+            } => {
+                let mut cfg = RuntimeConfig::load_or_default(&config)?;
+                let mut reboot_required = false;
+
+                if let Some(p) = profile {
+                    if p != "auto" {
+                        let mut probe = cfg.clone();
+                        probe.profile = p.clone();
+                        probe.resolve_profile_path(None)?;
+                    }
+                    if cfg.profile != p {
+                        reboot_required = true;
+                    }
+                    cfg.profile = p;
+                }
+                if let Some(m) = abi_mode {
+                    if cfg.abi_mode != m {
+                        reboot_required = true;
+                    }
+                    cfg.abi_mode = m;
+                }
+                if let Some(v) = sync_system_build_prop {
+                    if cfg.sync_system_build_prop != v {
+                        reboot_required = true;
+                    }
+                    cfg.sync_system_build_prop = v;
+                }
+                if let Some(v) = enable_susfs {
+                    if cfg.enable_susfs != v {
+                        reboot_required = true;
+                    }
+                    cfg.enable_susfs = v;
+                }
+                if let Some(v) = hide_translator_maps {
+                    if cfg.hide_translator_maps != v {
+                        reboot_required = true;
+                    }
+                    cfg.hide_translator_maps = v;
+                }
+                if let Some(v) = spoof_proc_hw {
+                    if cfg.spoof_proc_hw != v {
+                        reboot_required = true;
+                    }
+                    cfg.spoof_proc_hw = v;
+                }
+                if let Some(v) = spoof_battery {
+                    if cfg.spoof_battery != v {
+                        reboot_required = true;
+                    }
+                    cfg.spoof_battery = v;
+                }
+                if let Some(v) = zygisk_enabled {
+                    cfg.zygisk.enabled = v;
+                }
+                if let Some(v) = spoof_uname {
+                    cfg.zygisk.spoof_uname = v;
+                }
+                if let Some(v) = spoof_supported_abis_jni {
+                    cfg.zygisk.spoof_supported_abis_jni = v;
+                }
+                if let Some(v) = spoof_gpu {
+                    cfg.zygisk.spoof_gpu = v;
+                }
+                if let Some(v) = spoof_sensors {
+                    cfg.zygisk.spoof_sensors = v;
+                }
+                if let Some(pkgs_csv) = target_packages {
+                    let parsed: Vec<String> = pkgs_csv
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect();
+                    cfg.zygisk.target_packages = parsed;
+                }
+
+                cfg.save_atomic(&config)?;
+
+                // Immediately refresh runtime zygisk.json so Zygisk policy updates take effect on next app launch
+                let live_sdk = PropStore::open(&props_dir)
+                    .ok()
+                    .and_then(|s| read_live_sdk(&s));
+                let mut zygisk_policy_refreshed = false;
+                if let Ok(prof_path) = cfg.resolve_profile_path(live_sdk) {
+                    if let Ok(prof) = Profile::from_file(&prof_path) {
+                        let runtime_dir = PathBuf::from(&cfg.runtime_dir);
+                        let _ = fs::create_dir_all(&runtime_dir);
+                        let policy = ZygiskRuntimePolicy::from_config_and_profile(&cfg, &prof);
+                        if let Ok(text) = serde_json::to_string_pretty(&policy) {
+                            if fs::write(runtime_dir.join("zygisk.json"), text).is_ok() {
+                                zygisk_policy_refreshed = true;
+                            }
+                        }
+                    }
+                }
+
+                let report = ConfigUpdateReport {
+                    config: cfg,
+                    zygisk_policy_refreshed,
+                    reboot_required,
+                };
+                print_out(json, &report, || {
+                    format!(
+                        "updated config (zygisk_refreshed={} reboot_required={})",
+                        report.zygisk_policy_refreshed, report.reboot_required
+                    )
+                })
+            }
+        },
+        Commands::Logs { config } => {
+            let cfg = RuntimeConfig::load_or_default(&config)?;
+            let runtime_dir = PathBuf::from(&cfg.runtime_dir);
+            let report = LogsReport {
+                runtime_dir: runtime_dir.display().to_string(),
+                post_fs_data_log: fs::read_to_string(runtime_dir.join("post-fs-data.log")).ok(),
+                service_log: fs::read_to_string(runtime_dir.join("service.log")).ok(),
+                state_json: fs::read_to_string(runtime_dir.join("state.json")).ok(),
+                zygisk_json: fs::read_to_string(runtime_dir.join("zygisk.json")).ok(),
+            };
+            print_out(json, &report, || {
+                format!(
+                    "logs from {} (post-fs-data={} service={} state={} zygisk={})",
+                    report.runtime_dir,
+                    report.post_fs_data_log.is_some(),
+                    report.service_log.is_some(),
+                    report.state_json.is_some(),
+                    report.zygisk_json.is_some()
+                )
+            })
+        }
     }
+}
+
+fn list_profiles(
+    cfg: &RuntimeConfig,
+    live_sdk: Option<u32>,
+    active_id: Option<&str>,
+) -> Result<Vec<ProfileSummary>, String> {
+    let dir = Path::new(&cfg.profiles_dir);
+    let rd = fs::read_dir(dir)
+        .map_err(|e| format!("cannot scan profiles_dir {}: {e}", dir.display()))?;
+    let mut paths: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("toml"))
+        .collect();
+    paths.sort();
+
+    let mut out = Vec::new();
+    for path in paths {
+        let Ok(prof) = Profile::from_file(&path) else {
+            continue;
+        };
+        let val = validate_profile(&prof, live_sdk);
+        let hw = prof.hardware.as_ref();
+        let soc = prof
+            .soc
+            .as_ref()
+            .map(|s| format!("{} {}", s.manufacturer, s.model));
+        let active = active_id == Some(prof.meta.id.as_str());
+        out.push(ProfileSummary {
+            id: prof.meta.id,
+            name: prof.meta.name,
+            path: path.display().to_string(),
+            target_sdk: prof.meta.target_sdk,
+            arch: prof.meta.arch,
+            brand: prof.build.brand,
+            model: prof.build.model,
+            device: prof.build.device,
+            fingerprint: prof.build.fingerprint,
+            soc,
+            gpu_name: hw.and_then(|h| h.vulkan_device_name.clone()),
+            ram_kb: hw.and_then(|h| h.ram_kb),
+            cpu_cores: hw.and_then(|h| h.cpu_cores),
+            battery_level: hw.and_then(|h| h.battery_level),
+            valid_for_live_sdk: val.ok,
+            issues: val.issues,
+            active,
+        });
+    }
+    Ok(out)
 }
 
 fn stage_profile_proc_hw(
@@ -544,4 +905,71 @@ fn print_out<T: Serialize, F: FnOnce() -> String>(
         println!("{}", human());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_parses_webui_config_set_and_profiles_list() {
+        let cli = Cli::try_parse_from([
+            "droidfackerd",
+            "--json",
+            "config",
+            "set",
+            "--profile",
+            "pixel7-api36",
+            "--abi-mode",
+            "hybrid",
+            "--spoof-gpu",
+            "false",
+            "--target-packages",
+            "io.leemikepop.droidtells,io.leemikepop.droidtells.armonly",
+        ])
+        .expect("parse config set");
+        assert!(cli.json);
+        match cli.command {
+            Commands::Config {
+                action:
+                    ConfigAction::Set {
+                        profile,
+                        abi_mode,
+                        spoof_gpu,
+                        target_packages,
+                        ..
+                    },
+                ..
+            } => {
+                assert_eq!(profile.as_deref(), Some("pixel7-api36"));
+                assert_eq!(abi_mode, Some(AbiMode::Hybrid));
+                assert_eq!(spoof_gpu, Some(false));
+                assert_eq!(
+                    target_packages.as_deref(),
+                    Some("io.leemikepop.droidtells,io.leemikepop.droidtells.armonly")
+                );
+            }
+            _ => panic!("expected Config::Set"),
+        }
+    }
+
+    #[test]
+    fn list_profiles_discovers_shipped_profiles_and_validates_against_sdk() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let profiles_dir = manifest_dir.parent().unwrap().parent().unwrap().join("profiles");
+        let cfg = RuntimeConfig {
+            profiles_dir: profiles_dir.display().to_string(),
+            ..RuntimeConfig::default()
+        };
+        let list = list_profiles(&cfg, Some(36), Some("pixel7-api36")).expect("list_profiles");
+        assert!(list.len() >= 3);
+        let p36 = list.iter().find(|p| p.id == "pixel7-api36").expect("pixel7-api36");
+        assert!(p36.active);
+        assert!(p36.valid_for_live_sdk);
+        assert_eq!(p36.gpu_name.as_deref(), Some("Mali-G710"));
+
+        let p35 = list.iter().find(|p| p.id == "xiaomi12-api35").expect("xiaomi12-api35");
+        assert!(!p35.active);
+        assert!(!p35.valid_for_live_sdk);
+    }
 }
