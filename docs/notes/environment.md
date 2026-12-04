@@ -64,6 +64,16 @@ never have to re-probe from scratch.
     - KernelSU-Next manager's `libksud.so` is 4 KB aligned; `avd-ksu.py ksud` installs a 16 KB aligned
       `/data/adb/ksud`, and module installation uses `/data/adb/ksud module install <zip>` from shell.
     - All `droidfacker` binaries and `.so` files MUST link with `-Wl,-z,max-page-size=16384`.
+  - **SUSFS + BusyBox `mkdir -p` quirk (observed 2026-12-04 on API 36.0)**:
+    - Once `susfs_guard_lkm.ko` is loaded, KernelSU's BusyBox `mkdir -p /path/...` fails with
+      `mkdir: can't create directory '/': Invalid argument`.
+    - Always invoke `/system/bin/mkdir -p` and `/system/bin/cp` (Android Toybox) in module shell scripts
+      (`customize.sh`, `post-fs-data.sh`, `service.sh`), and when installing modules via `ksud module install`
+      on a fresh AVD, install `droidfacker` before loading `susfs_guard_lkm` live.
+  - **AOSP `/dev/__properties__/property_info` binary layout (verified 2026-12-04 on API 36.0)**:
+    - In `TrieNodeInternal`, both `prefix_entries` and `exact_match_entries` point to `uint32_t[]` arrays of
+      file-relative offsets to `PropertyEntry` structs (NOT inline `PropertyEntry[]`), and `CheckPrefixMatch`
+      must run at every node along the trie walk.
   - A13 (API 33) and A14 (API 34) x86_64 AVD kernels lack IBT, so SUSFS only hides paths partially there
     (`stat`/`open`/`access`/`statx` → `ENOENT`, while `O_PATH`/`mkdir`/readdir remain visible).
 
