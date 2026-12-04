@@ -1,0 +1,17 @@
+[package]
+name = "df-zygisk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "droidfacker"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc.workspace = true
+serde_json.workspace = true

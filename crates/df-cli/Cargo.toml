@@ -1,0 +1,19 @@
+[package]
+name = "df-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "droidfackerd"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+df-profile = { path = "../df-profile" }
+df-prop = { path = "../df-prop" }
+df-vfs = { path = "../df-vfs" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

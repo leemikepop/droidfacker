@@ -26,6 +26,12 @@ never have to re-probe from scratch.
     - Targets: `x86_64-pc-windows-msvc` (host tests), `aarch64-linux-android`, `x86_64-linux-android`.
   - Note: In non-login shells where `%USERPROFILE%\.cargo\bin` is not yet in `PATH`, prepend
     `%USERPROFILE%\.cargo\bin` or invoke `cargo.exe` / `rustup.exe` directly.
+  - **MSVC linker in sandboxed shells**: Visual Studio 2022 Build Tools (`MSVC 14.44.35207`) and Windows SDK
+    `10.0.26100.0` are installed under `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools` and
+    `C:\Program Files (x86)\Windows Kits\10`. When running `cargo` inside a sandboxed shell that cannot
+    query Visual Studio COM registration, set `PATH` to include `VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64`
+    and `LIB` to `VC\Tools\MSVC\14.44.35207\lib\x64;...\Lib\10.0.26100.0\um\x64;...\ucrt\x64` (needed for
+    host builds and proc-macro build scripts).
 - **GitHub CLI (`gh`)**:
   - Logged in as `leemikepop` (HTTPS, scopes: `gist`, `read:org`, `repo`, `workflow`).
   - Remote repository: `https://github.com/leemikepop/droidfacker` (public, created 2026-12-04).
@@ -33,7 +39,8 @@ never have to re-probe from scratch.
   - Installed (`docker.exe` on PATH) and available on the host.
   - Maintainer policy (2026-12-04): If Docker Desktop is not currently running when needed, agents are
     permitted to start it.
-- **Other host tools**: `git`, `gh`, `python` (pyenv-win).
+- **Other host tools**: `git`, `gh`, `python` (`%USERPROFILE%\.pyenv\pyenv-win\versions\3.13.2\python.exe`;
+  the `pyenv` shim may require invoking the versioned `python.exe` directly in non-login shells).
 - **Git identity**: `leemikepop <42738180+leemikepop@users.noreply.github.com>`.
 
 ---
