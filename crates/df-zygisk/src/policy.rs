@@ -14,6 +14,24 @@ pub struct ZygiskPolicy {
     pub abilist64: Vec<String>,
     #[serde(default)]
     pub abilist32: Vec<String>,
+    #[serde(default)]
+    pub spoof_gpu: bool,
+    #[serde(default)]
+    pub spoof_sensors: bool,
+    #[serde(default)]
+    pub vulkan_vendor_id: Option<u32>,
+    #[serde(default)]
+    pub vulkan_device_id: Option<u32>,
+    #[serde(default)]
+    pub vulkan_device_type: Option<u32>,
+    #[serde(default)]
+    pub vulkan_device_name: Option<String>,
+    #[serde(default)]
+    pub gles_vendor: Option<String>,
+    #[serde(default)]
+    pub gles_renderer: Option<String>,
+    #[serde(default)]
+    pub gles_version: Option<String>,
     pub target_packages: Vec<String>,
 }
 

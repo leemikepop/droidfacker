@@ -8,6 +8,8 @@ Pure on-device KernelSU / Magisk module (Rust Cargo workspace, dual-ABI `arm64-v
 
 - [docs/design.md](docs/design.md) — Complete threat model, architecture, and Phase 1/2/3 plan.
 - [docs/notes/environment.md](docs/notes/environment.md) — Host toolchain, AVD/SUSFS notes, and redacted real-device baselines.
+- [docs/notes/avd-phase1-results.md](docs/notes/avd-phase1-results.md) — Live API 36.0 AVD Phase 1 / 1.5 verification results.
+- [docs/notes/avd-phase2-results.md](docs/notes/avd-phase2-results.md) — Live API 36.0 AVD Phase 2 verification results (procfs `open_redirect`, battery, GPU, sensors).
 - [docs/notes/reference-projects.md](docs/notes/reference-projects.md) — Analysis of `device_faker`, `resetprop-rs`, `sensitive-props`, and `Duck-ToolBox`.
 - [CHANGELOG.md](CHANGELOG.md) — Chronological record of every change and verification run.
 - [AGENTS.md](AGENTS.md) — Maintainer rules and multi-agent workflow conventions.
@@ -18,9 +20,9 @@ Pure on-device KernelSU / Magisk module (Rust Cargo workspace, dual-ABI `arm64-v
 | :--- | :--- |
 | `crates/df-profile` | TOML device profile schema, full-partition property expansion, and pre-flight `build_coherence` v2 validator |
 | `crates/df-prop` | Pure Rust Bionic `/dev/__properties__/` parser, pristine arena rebuilder/compactor (`counter=0`, zero-padded tail, zero holes, `appcompat_override` sync), and self-audit CLI |
-| `crates/df-vfs` | Consistent `/system/build.prop` generator + bind-mount helper and optional SUSFS (`susfs_guard_lkm`) integration |
+| `crates/df-vfs` | Consistent `/system/build.prop` bind-mount, `/proc/{cpuinfo,meminfo}` & cpufreq staging, realistic battery state, and native SUSFS v2.3.0 supercalls (including `open_redirect`) |
 | `crates/df-cli` (`droidfackerd`) | Single dual-arch static CLI binary with TOML config & structured JSON output |
-| `crates/df-zygisk` | Dual-arch Zygisk v4 module for non-property runtime tells (Phase 1: `abi_translation`; Phase 2: GPU / Sensors / Hardware) |
+| `crates/df-zygisk` | Dual-arch Zygisk v4 module (pure GOT/PLT, zero inline/`libc.so` hooks): `abi_translation`, Vulkan/GLES GPU identity, and MEMS sensor micro-noise/jitter |
 | `module/` | KernelSU / Magisk module scripts (`customize.sh`, `post-fs-data.sh`, `service.sh`, `module.prop`) |
 | `profiles/` | Reference real-device TOML profiles matched to AVD Android API levels |
 
@@ -54,6 +56,6 @@ droidfackerd status --json
 
 ## Roadmap
 
-- **Phase 1**: Counter `build_coherence` (v1 + v2), `spoof_traces` (all 7 checks), and `abi_translation` (both `arm64-v8a` and `x86_64` AVDs, `universal` + `armOnly` flavors).
-- **Phase 2**: Counter `gpu` (Vulkan/GLES), `sensors` (accelerometer/gyro realistic noise & timestamp jitter), and `hardware_specs` (`/proc/meminfo`, `/proc/cpuinfo`, display/camera consistency) — all on-device.
-- **Phase 3**: Optional WebUI over `droidfackerd` JSON contracts (inspired by `Duck-ToolBox` and `device_faker`).
+- **Phase 1 & 1.5 (Done)**: Counter `build_coherence` (v1 + v2), `spoof_traces` (all 7 checks), and `abi_translation` (both `arm64-v8a` and `x86_64` AVDs, `universal` + `armOnly` flavors).
+- **Phase 2 (Done)**: Counter `gpu` (Vulkan/GLES), `sensors` (MEMS accelerometer/gyro/magnetometer micro-noise & monotonic timestamp jitter), `hardware_specs` (`/proc/meminfo`, `/proc/cpuinfo`, `cpuinfo_max_freq` via SUSFS `open_redirect`), and emulator battery signatures (`always_full_charging_battery`) — all on-device with zero inline hooks.
+- **Phase 3 (Planned)**: Optional WebUI over `droidfackerd` JSON contracts (inspired by `Duck-ToolBox` and `device_faker`).

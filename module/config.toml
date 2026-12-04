@@ -20,10 +20,18 @@ sync_system_build_prop = true
 enable_susfs = true
 hide_translator_maps = true
 
+# Phase 2: /proc/cpuinfo & /proc/meminfo spoofing via SUSFS open_redirect (unmounted apps only)
+spoof_proc_hw = true
+
+# Phase 2: Realistic unplugged discharging battery state (neutralizes always_full_charging_battery)
+spoof_battery = true
+
 [zygisk]
 enabled = true
 spoof_uname = true
 spoof_supported_abis_jni = true
+spoof_gpu = true
+spoof_sensors = true
 target_packages = [
     "io.leemikepop.droidtells",
     "io.leemikepop.droidtells.armonly",

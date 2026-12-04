@@ -10,7 +10,9 @@ use df_prop::store::DEFAULT_PROPS_DIR;
 use df_prop::PropStore;
 use df_vfs::build_prop::SYSTEM_BUILD_PROP;
 use df_vfs::{
-    apply_susfs_rules, detect_susfs, sync_and_bind_mount_system_build_prop, SusfsConfig,
+    apply_battery_spoof, apply_susfs_rules, detect_susfs, stage_proc_spoof_files,
+    sync_and_bind_mount_system_build_prop, BatterySpoofReport, ProcHardwareSpec, ProcStageResult,
+    SusfsConfig, DEFAULT_PROC_STAGE_DIR, PROC_MEMINFO,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -102,7 +104,9 @@ struct ApplyBootReport {
     dry_run: bool,
     prop_summary: Option<df_prop::ApplySummary>,
     build_prop_sync: Option<df_vfs::BuildPropSyncResult>,
+    proc_stage: Option<ProcStageResult>,
     susfs: Option<df_vfs::SusfsReport>,
+    battery: Option<BatterySpoofReport>,
     zygisk_policy_path: Option<String>,
     warnings: Vec<String>,
 }
@@ -233,6 +237,10 @@ fn run(cli: Cli) -> Result<(), String> {
                 None
             };
 
+            // Stage spoofed /proc/cpuinfo & /proc/meminfo for SUSFS open_redirect
+            let (proc_stage, open_redirects) =
+                stage_profile_proc_hw(&cfg, &prof, dry_run, &mut warnings);
+
             // Apply SUSFS rules
             let susfs = if cfg.enable_susfs && !dry_run {
                 let sus_cfg = SusfsConfig {
@@ -241,6 +249,7 @@ fn run(cli: Cli) -> Result<(), String> {
                     hide_translator_maps: cfg.hide_translator_maps,
                     extra_sus_maps: Vec::new(),
                     extra_sus_paths: Vec::new(),
+                    open_redirects,
                 };
                 Some(apply_susfs_rules(&sus_cfg))
             } else {
@@ -249,6 +258,7 @@ fn run(cli: Cli) -> Result<(), String> {
 
             // Emit compact Zygisk runtime policy JSON
             let zygisk_policy_path = if !dry_run {
+                let hw = prof.hardware.as_ref();
                 let policy = ZygiskRuntimePolicy {
                     enabled: cfg.zygisk.enabled,
                     spoof_uname: cfg.zygisk.spoof_uname,
@@ -262,6 +272,15 @@ fn run(cli: Cli) -> Result<(), String> {
                     abilist: prof.abi.abilist.clone(),
                     abilist64: prof.abi.abilist64.clone(),
                     abilist32: prof.abi.abilist32.clone(),
+                    spoof_gpu: cfg.zygisk.spoof_gpu,
+                    spoof_sensors: cfg.zygisk.spoof_sensors,
+                    vulkan_vendor_id: hw.and_then(|h| h.vulkan_vendor_id),
+                    vulkan_device_id: hw.and_then(|h| h.vulkan_device_id),
+                    vulkan_device_type: hw.and_then(|h| h.vulkan_device_type),
+                    vulkan_device_name: hw.and_then(|h| h.vulkan_device_name.clone()),
+                    gles_vendor: hw.and_then(|h| h.gles_vendor.clone()),
+                    gles_renderer: hw.and_then(|h| h.gles_renderer.clone()),
+                    gles_version: hw.and_then(|h| h.gles_version.clone()),
                     target_packages: cfg.zygisk.target_packages.clone(),
                 };
                 let zpath = runtime_dir.join("zygisk.json");
@@ -287,7 +306,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 dry_run,
                 prop_summary,
                 build_prop_sync,
+                proc_stage,
                 susfs,
+                battery: None,
                 zygisk_policy_path,
                 warnings,
             };
@@ -327,6 +348,10 @@ fn run(cli: Cli) -> Result<(), String> {
                 None
             };
 
+            let mut warnings = Vec::new();
+            let (proc_stage, open_redirects) =
+                stage_profile_proc_hw(&cfg, &prof, dry_run, &mut warnings);
+
             // Retry SUSFS rules in case susfs_guard_lkm loaded during service stage
             let susfs = if cfg.enable_susfs && !dry_run {
                 let sus_cfg = SusfsConfig {
@@ -339,8 +364,19 @@ fn run(cli: Cli) -> Result<(), String> {
                     hide_translator_maps: cfg.hide_translator_maps,
                     extra_sus_maps: Vec::new(),
                     extra_sus_paths: Vec::new(),
+                    open_redirects,
                 };
                 Some(apply_susfs_rules(&sus_cfg))
+            } else {
+                None
+            };
+
+            // Apply realistic unplugged discharging battery state (neutralizes always_full_charging_battery)
+            let battery = if cfg.spoof_battery && !dry_run {
+                let lvl = prof.hardware.as_ref().and_then(|h| h.battery_level);
+                let b = apply_battery_spoof(lvl);
+                warnings.extend(b.warnings.iter().cloned());
+                Some(b)
             } else {
                 None
             };
@@ -353,9 +389,11 @@ fn run(cli: Cli) -> Result<(), String> {
                 dry_run,
                 prop_summary,
                 build_prop_sync: None,
+                proc_stage,
                 susfs,
+                battery,
                 zygisk_policy_path: None,
-                warnings: Vec::new(),
+                warnings,
             };
 
             print_out(json, &report, || {
@@ -445,6 +483,43 @@ fn run(cli: Cli) -> Result<(), String> {
                     report.susfs.loaded
                 )
             })
+        }
+    }
+}
+
+fn stage_profile_proc_hw(
+    cfg: &RuntimeConfig,
+    prof: &Profile,
+    dry_run: bool,
+    warnings: &mut Vec<String>,
+) -> (Option<ProcStageResult>, Vec<df_vfs::OpenRedirectRule>) {
+    if !cfg.spoof_proc_hw || dry_run {
+        return (None, Vec::new());
+    }
+    let Some(ref hw) = prof.hardware else {
+        return (None, Vec::new());
+    };
+    let spec = ProcHardwareSpec {
+        ram_kb: hw.ram_kb,
+        cpu_cores: hw.cpu_cores,
+        cpu_max_freq_khz: hw.cpu_max_freq_khz,
+        cpu_hardware: hw.cpu_hardware.clone(),
+        cpu_features: hw.cpu_features.clone(),
+        cpu_implementer: hw.cpu_implementer.clone(),
+        cpu_part: hw.cpu_part.clone(),
+    };
+    match stage_proc_spoof_files(
+        Path::new(DEFAULT_PROC_STAGE_DIR),
+        &spec,
+        Path::new(PROC_MEMINFO),
+    ) {
+        Ok(res) => {
+            let redirects = res.redirects.clone();
+            (Some(res), redirects)
+        }
+        Err(e) => {
+            warnings.push(format!("proc hardware staging failed: {e}"));
+            (None, Vec::new())
         }
     }
 }

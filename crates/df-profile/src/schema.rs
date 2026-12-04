@@ -166,14 +166,26 @@ pub struct BootState {
     pub secure: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HardwareInfo {
     #[serde(default)]
     pub ram_kb: Option<u64>,
     #[serde(default)]
     pub cpu_cores: Option<u32>,
     #[serde(default)]
+    pub cpu_max_freq_khz: Option<u32>,
+    #[serde(default)]
+    pub cpu_hardware: Option<String>,
+    #[serde(default)]
+    pub cpu_features: Option<String>,
+    #[serde(default)]
+    pub cpu_implementer: Option<String>,
+    #[serde(default)]
+    pub cpu_part: Option<String>,
+    #[serde(default)]
     pub vulkan_vendor_id: Option<u32>,
+    #[serde(default)]
+    pub vulkan_device_id: Option<u32>,
     #[serde(default)]
     pub vulkan_device_type: Option<u32>,
     #[serde(default)]
@@ -182,4 +194,8 @@ pub struct HardwareInfo {
     pub gles_vendor: Option<String>,
     #[serde(default)]
     pub gles_renderer: Option<String>,
+    #[serde(default)]
+    pub gles_version: Option<String>,
+    #[serde(default)]
+    pub battery_level: Option<u32>,
 }

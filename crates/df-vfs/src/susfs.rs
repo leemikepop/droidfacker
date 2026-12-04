@@ -9,6 +9,14 @@ use std::path::Path;
 
 pub const SUSFS_SYS_MODULE: &str = "/sys/module/susfs_guard_lkm";
 pub const SUSFS_PROC_PATH: &str = "/proc/susfs_path";
+pub const SUSFS_PROC_OPEN_REDIRECT: &str = "/proc/susfs_open_redirect";
+
+/// `enum UID_SCHEME` values from `kernel/susfs/susfs_abi.h` (lines 67-73).
+pub const UID_NON_APP_PROC: i32 = 0;
+pub const UID_ROOT_PROC_EXCEPT_SU_PROC: i32 = 1;
+pub const UID_NON_SU_PROC: i32 = 2;
+pub const UID_UMOUNTED_APP_PROC: i32 = 3;
+pub const UID_UMOUNTED_PROC: i32 = 4;
 pub const TRANSLATOR_PATHS: &[&str] = &[
     "/system/lib64/libndk_translation.so",
     "/system/lib/libndk_translation.so",
@@ -98,6 +106,13 @@ pub struct SusfsStatus {
     pub proc_path_exists: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OpenRedirectRule {
+    pub target: String,
+    pub redirected: String,
+    pub uid_scheme: i32,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SusfsConfig {
     pub uname_release: Option<String>,
@@ -105,6 +120,7 @@ pub struct SusfsConfig {
     pub hide_translator_maps: bool,
     pub extra_sus_maps: Vec<String>,
     pub extra_sus_paths: Vec<String>,
+    pub open_redirects: Vec<OpenRedirectRule>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -287,6 +303,38 @@ pub fn susfs_add_sus_path(_pathname: &str) -> Result<(), i32> {
     Err(ERR_CMD_NOT_SUPPORTED)
 }
 
+#[cfg(target_os = "android")]
+pub fn susfs_add_open_redirect(
+    target: &str,
+    redirected: &str,
+    uid_scheme: i32,
+) -> Result<(), i32> {
+    let mut p = StSusfsOpenRedirect {
+        target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        redirected_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        uid_scheme,
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.target_pathname, target);
+    copy_cstr(&mut p.redirected_pathname, redirected);
+    // SAFETY: valid #[repr(C)] struct matching susfs_abi.h (sizeof 520, err @ 516).
+    unsafe { susfs_supercall(CMD_SUSFS_ADD_OPEN_REDIRECT, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_add_open_redirect(
+    _target: &str,
+    _redirected: &str,
+    _uid_scheme: i32,
+) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
 /// Detects whether `susfs_guard_lkm` (or built-in SUSFS) is active in the kernel via native supercalls.
 pub fn detect_susfs() -> SusfsStatus {
     let sys_loaded = Path::new(SUSFS_SYS_MODULE).is_dir();
@@ -383,6 +431,27 @@ pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
                         .push(format!("CMD_SUSFS_ADD_SUS_PATH failed for '{p}' (err={code})"));
                 }
             }
+        }
+    }
+
+    // 5. Syscall-layer open_redirect rules (e.g. /proc/cpuinfo, /proc/meminfo for unmounted apps)
+    for rule in &cfg.open_redirects {
+        if !Path::new(&rule.target).exists() || !Path::new(&rule.redirected).exists() {
+            report.warnings.push(format!(
+                "open_redirect skipped (missing path): {} -> {}",
+                rule.target, rule.redirected
+            ));
+            continue;
+        }
+        match susfs_add_open_redirect(&rule.target, &rule.redirected, rule.uid_scheme) {
+            Ok(()) => report.applied_actions.push(format!(
+                "add_open_redirect({} -> {}, uid_scheme={})",
+                rule.target, rule.redirected, rule.uid_scheme
+            )),
+            Err(code) => report.warnings.push(format!(
+                "CMD_SUSFS_ADD_OPEN_REDIRECT failed for '{} -> {}' (uid_scheme={}, err={code})",
+                rule.target, rule.redirected, rule.uid_scheme
+            )),
         }
     }
 

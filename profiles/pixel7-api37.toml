@@ -75,8 +75,16 @@ secure = "1"
 [hardware]
 ram_kb = 8192000
 cpu_cores = 8
+cpu_max_freq_khz = 2850000
+cpu_hardware = "GS201"
+cpu_features = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp"
+cpu_implementer = "0x41"
+cpu_part = "0xd05"
 vulkan_vendor_id = 5045       # 0x13B5 ARM Mali
+vulkan_device_id = 2425421824 # 0x90910000 Mali-G710
 vulkan_device_type = 1        # VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
 vulkan_device_name = "Mali-G710"
 gles_vendor = "ARM"
 gles_renderer = "Mali-G710"
+gles_version = "OpenGL ES 3.2 v1.r49p1-01eac0.6e1689e3c6b27780f6823285383e8872"
+battery_level = 78
