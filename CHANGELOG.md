@@ -4,6 +4,62 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-04
 
+### Phase 2: Hardware procfs `open_redirect`, realistic battery state, Vulkan/GLES GPU & MEMS sensor GOT hooks
+
+- **What:** Completed Phase 2 on branch `feat/phase2-hw-gpu-sensors`, adding pure on-device countermeasures for
+  `hardware_specs`, `gpu`, `sensors`, and ADT `always_full_charging_battery` while maintaining zero inline `.text`
+  hooks and zero `libc.so` hooks:
+  - `crates/df-profile/src/schema.rs` & `profiles/{pixel7-api36,pixel7-api37,xiaomi12-api35}.toml`: Extended
+    `HardwareInfo` with `cpu_max_freq_khz`, `cpu_hardware`, `cpu_features`, `cpu_implementer`, `cpu_part`,
+    `vulkan_device_id`, `gles_version`, and `battery_level`.
+  - `crates/df-vfs/src/proc_spoof.rs` & `susfs.rs`:
+    - Added coherent ARM64 `/proc/cpuinfo` generator (big.LITTLE core parts, zero x86/hypervisor tells),
+      proportionally scaled `/proc/meminfo` generator (`MemFree <= MemAvailable <= MemTotal`), and optional
+      `cpuinfo_max_freq` generator staged under `/dev/.df_proc/` (`tmpfs`, non-FUSE, `0755`/`0444`, SELinux
+      `u:object_r:system_file:s0`).
+    - Wired SUSFS `CMD_SUSFS_ADD_OPEN_REDIRECT` (`0x555c0`) using `UID_UMOUNTED_APP_PROC = 3` so only unmounted
+      apps (`uid >= 10000`) see spoofed hardware files while root/system daemons keep real host files and
+      SUSFS reverse-disguise hooks stay aligned.
+  - `crates/df-vfs/src/battery.rs`: Added late-boot realistic battery state controller (`cmd battery unplug`,
+    clamped discharging level `15..=95`, `status=3`, `temp=312`) neutralizing ADT's `always_full_charging_battery`.
+  - `crates/df-zygisk/src/{gpu,sensors,elf_got,zygisk_abi,policy}.rs`:
+    - Added ABI-verified Vulkan (`VkPhysicalDeviceProperties` / `VkPhysicalDeviceProperties2`) and GLES
+      (`glGetString`) spoofing via pure GOT/PLT hooks (excluding `libhwui.so` to keep Skia `RenderThread` stable)
+      plus namespace-safe late app `.so` hooking using Bionic's `__loader_dlopen`, `__loader_android_dlopen_ext`,
+      and `__loader_dlsym` with original library `caller_addr`.
+    - Added lock-free MEMS sensor noise + strictly-monotonic microsecond timestamp jitter engine (`sensors.rs`,
+      `ASensorEvent` 104-byte ABI) attached to `libsensor.so` `recv`/`recvfrom` PLT entries.
+    - Coordinated system-library PLT hooks (`libsensor.so`, `libandroid_runtime.so`, `libnativeloader.so`) through
+      Zygisk's `plt_hook_register` + `plt_hook_commit` (with pinned out-slots & `CString`s) to avoid `SEGV_ACCERR`
+      conflicts with Zygisk-Next `exp_hook`, and hardened `elf_got.rs` with `Mutex` serialization and `PT_GNU_RELRO`
+      boundary checks.
+  - `crates/df-cli/src/{config,main}.rs` & `module/config.toml`: Added `spoof_proc_hw`, `spoof_battery`,
+    `zygisk.spoof_gpu`, and `zygisk.spoof_sensors` toggles and wired them into `apply-boot` / `apply-late`.
+  - Recorded live Phase 2 AVD results in `docs/notes/avd-phase2-results.md` and Bionic/Zygisk-Next lessons in
+    `docs/notes/environment.md`.
+- **Why:** Counter hardware, GPU, sensor, and battery emulator tells evaluated by `droidtells` M2 and ADT
+  `risk.py` cleanly on-device without breaking `native_text_crc_mismatch` or `spoof_traces`.
+- **Where:** `crates/df-profile/src/schema.rs`, `profiles/*.toml`, `crates/df-vfs/src/{lib,susfs,proc_spoof,battery}.rs`,
+  `crates/df-zygisk/src/{lib,policy,elf_got,gpu,sensors,zygisk_abi}.rs`, `crates/df-cli/src/{config,main}.rs`,
+  `module/config.toml`, `docs/notes/{avd-phase2-results,environment}.md`, `README.md`, `CHANGELOG.md`.
+  Branch `feat/phase2-hw-gpu-sensors`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 29/29 passed (including Vulkan 64-bit struct offsets, 200-sample MEMS
+    Welford variance & timestamp monotonicity, `cpuinfo`/`meminfo` invariants, and battery clamping).
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs `PT_LOAD p_align = 0x4000`.
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs-v3.4.2-110-g2eed7e95` + `Zygisk-Next 1.5.3` +
+    `droidfacker-v0.1.0.zip`, AVD deleted after run, 0 stray emulator/qemu processes):
+    - `service.log`: `warnings: []`, all 3 SUSFS `open_redirect` rules active (`forward=1 dpath=1 statfs=1 maps=1 fdinfo=1`).
+    - Unprivileged app (`run-as io.leemikepop.droidtells`): `/proc/cpuinfo` shows 8-core ARM64 `GS201` (zero
+      x86/hypervisor), `/proc/meminfo` shows `MemTotal: 8192000 kB`, `/proc/susfs_open_redirect` returns `ENOENT`.
+    - `dumpsys battery`: unplugged discharging (`AC=false`, `USB=false`, `status=3`, `level=78`, `temp=312`).
+    - `droidfackerd audit` → **353 / 353 property areas clean, 0 failed**.
+    - `droidtells` `universal` & `armOnly` both completed crash-free: **`likely_real` (1.5)**, `spoof_traces=0.0`,
+      `abi_translation=0.0`, **ADT offline `0 low_risk`**.
+- **Follow-ups:** Phase 3 optional WebUI over `droidfackerd` JSON contracts, and re-verify against `droidtells`
+  once its M2 GPU/sensor/hardware collectors land.
+
 ### Phase 1.5: Native SUSFS v2.3.0 supercalls, JNI ABI sync, and `dl_iterate_phdr` translator GOT hook
 
 - **What:** Completed Phase 1.5 on branch `feat/phase1.5-susfs-zygisk`, bringing both `droidtells`

@@ -79,6 +79,20 @@ never have to re-probe from scratch.
       must run at every node along the trie walk.
   - A13 (API 33) and A14 (API 34) x86_64 AVD kernels lack IBT, so SUSFS only hides paths partially there
     (`stat`/`open`/`access`/`statx` → `ENOENT`, while `O_PATH`/`mkdir`/readdir remain visible).
+  - **SUSFS `CMD_SUSFS_ADD_OPEN_REDIRECT` (`0x555c0`)**:
+    - Uses `UID_UMOUNTED_APP_PROC = 3` (matches SUSFS reverse-disguise gate `susfs_is_current_proc_umounted_app()`,
+      redirects unmounted apps `uid >= 10000`, spares root/system daemons, does not depend on `or_su_ctx`).
+    - Staged files must be on non-FUSE storage traversable by `untrusted_app` (we use `/dev/.df_proc/` on `tmpfs`,
+      `0755` dir, `0444` files, `u:object_r:system_file:s0`). Never stage under `/data/adb/` (`0700 adb_data_file`).
+  - **Zygisk-Next (`1.5.3`, `exp_hook`) & Bionic linker GOT rules**:
+    - Never call `mprotect(..., PROT_READ)` manually on `libandroid_runtime.so` inside `postAppSpecialize`;
+      use Zygisk's `plt_hook_register` + `plt_hook_commit` (with pinned `old_fn` slots & `CString`s) for system
+      libraries visible in `/proc/self/maps`, and reserve `elf_got` (`dl_iterate_phdr` + `PT_GNU_RELRO` check)
+      for SUSFS-hidden `libndk_translation*.so` and late-loaded app `.so`s.
+    - Never hook `libhwui.so` (`RenderThread`/Skia GPU quirks) or `libgui.so` (`SurfaceFlinger` VSYNC).
+    - When hooking `dlopen` / `android_dlopen_ext` / `dlsym` from a Zygisk `.so`, forward through Bionic's
+      `__loader_dlopen` / `__loader_android_dlopen_ext` / `__loader_dlsym` with the original library's executable
+      `PT_LOAD` address as `caller_addr` to preserve Android linker namespace checks.
 
 - **`../droidtells`** (`main` at `a835d5c`, `docs/m2a-plan` worktree at `4e188cc` as of 2026-12-04):
   - Two APK flavors:

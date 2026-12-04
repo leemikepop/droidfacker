@@ -9,8 +9,14 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr;
+use std::sync::Mutex;
 
+static GOT_PATCH_LOCK: Mutex<()> = Mutex::new(());
+
+const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
+const PT_GNU_RELRO: u32 = 0x6474_e552;
+const PF_X: u32 = 1;
 const DT_NULL: i64 = 0;
 const DT_PLTRELSZ: i64 = 2;
 const DT_STRTAB: i64 = 5;
@@ -64,11 +70,60 @@ struct IterCtx<'a> {
     patched_count: usize,
 }
 
+/// Returns an address inside the executable segment of the first loaded library matching
+/// `lib_predicate`, suitable as `caller_addr` for Bionic's `__loader_dlopen` /
+/// `__loader_android_dlopen_ext` / `__loader_dlsym` namespace checks.
+pub unsafe fn find_lib_exec_addr(lib_predicate: fn(&str) -> bool) -> *const c_void {
+    struct FindCtx {
+        lib_predicate: fn(&str) -> bool,
+        found: *const c_void,
+    }
+    unsafe extern "C" fn find_cb(
+        info: *mut libc::dl_phdr_info,
+        _size: libc::size_t,
+        data: *mut c_void,
+    ) -> c_int {
+        if info.is_null() || data.is_null() {
+            return 0;
+        }
+        let ctx = &mut *data.cast::<FindCtx>();
+        let name_ptr = (*info).dlpi_name;
+        if name_ptr.is_null() {
+            return 0;
+        }
+        let name = CStr::from_ptr(name_ptr).to_string_lossy();
+        if !(ctx.lib_predicate)(&name) {
+            return 0;
+        }
+        let base = (*info).dlpi_addr as usize;
+        let phdr = (*info).dlpi_phdr;
+        let phnum = (*info).dlpi_phnum as usize;
+        if !phdr.is_null() {
+            for i in 0..phnum {
+                let ph = &*phdr.add(i);
+                if ph.p_type == PT_LOAD && (ph.p_flags & PF_X) != 0 {
+                    ctx.found = (base + ph.p_vaddr as usize) as *const c_void;
+                    return 1;
+                }
+            }
+        }
+        ctx.found = base as *const c_void;
+        1
+    }
+    let mut ctx = FindCtx {
+        lib_predicate,
+        found: ptr::null(),
+    };
+    libc::dl_iterate_phdr(Some(find_cb), (&mut ctx as *mut FindCtx).cast::<c_void>());
+    ctx.found
+}
+
 /// Patches GOT/PLT slots matching `targets` in every loaded shared object matching `lib_predicate`.
 pub unsafe fn patch_loaded_libs(
     lib_predicate: fn(&str) -> bool,
     targets: &[GotPatchTarget],
 ) -> usize {
+    let _guard = GOT_PATCH_LOCK.lock().ok();
     let mut ctx = IterCtx {
         lib_predicate,
         targets,
@@ -107,11 +162,15 @@ unsafe extern "C" fn iter_cb(
     }
 
     let mut dyn_ptr: *const Elf64Dyn = ptr::null();
+    let mut relro_start: usize = 0;
+    let mut relro_end: usize = 0;
     for i in 0..phnum {
         let ph = &*phdr.add(i);
         if ph.p_type == PT_DYNAMIC {
             dyn_ptr = (base + ph.p_vaddr as usize) as *const Elf64Dyn;
-            break;
+        } else if ph.p_type == PT_GNU_RELRO && ph.p_memsz > 0 {
+            relro_start = base + ph.p_vaddr as usize;
+            relro_end = relro_start.saturating_add(ph.p_memsz as usize);
         }
     }
     if dyn_ptr.is_null() {
@@ -147,10 +206,28 @@ unsafe extern "C" fn iter_cb(
     }
 
     if jmprel != 0 && pltrelsz > 0 {
-        ctx.patched_count += patch_rela_table(base, strtab, symtab, jmprel, pltrelsz, ctx.targets);
+        ctx.patched_count += patch_rela_table(
+            base,
+            strtab,
+            symtab,
+            jmprel,
+            pltrelsz,
+            relro_start,
+            relro_end,
+            ctx.targets,
+        );
     }
     if rela != 0 && relasz > 0 {
-        ctx.patched_count += patch_rela_table(base, strtab, symtab, rela, relasz, ctx.targets);
+        ctx.patched_count += patch_rela_table(
+            base,
+            strtab,
+            symtab,
+            rela,
+            relasz,
+            relro_start,
+            relro_end,
+            ctx.targets,
+        );
     }
     0
 }
@@ -166,12 +243,15 @@ fn resolve_addr(base: usize, val: usize) -> usize {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn patch_rela_table(
     base: usize,
     strtab: usize,
     symtab: usize,
     table_addr: usize,
     table_bytes: usize,
+    relro_start: usize,
+    relro_end: usize,
     targets: &[GotPatchTarget],
 ) -> usize {
     let entry_size = std::mem::size_of::<Elf64Rela>();
@@ -197,8 +277,16 @@ unsafe fn patch_rela_table(
 
         for target in targets {
             if sym_name == target.symbol {
-                let slot = (base + rel.r_offset as usize) as *mut *mut c_void;
-                let page_start = (slot as usize) & !(page_size - 1);
+                let slot_addr = base + rel.r_offset as usize;
+                let slot = slot_addr as *mut *mut c_void;
+                let page_start = slot_addr & !(page_size - 1);
+                let page_end = page_start + page_size;
+                // Only re-protect as read-only if the ENTIRE page lies inside PT_GNU_RELRO;
+                // otherwise the page may share writable .data/.bss globals.
+                let full_page_relro = relro_end > relro_start
+                    && page_start >= relro_start
+                    && page_end <= relro_end;
+
                 if libc::mprotect(
                     page_start as *mut c_void,
                     page_size,
@@ -216,7 +304,10 @@ unsafe fn patch_rela_table(
                         ptr::write_volatile(slot, target.replacement);
                         patched += 1;
                     }
-                    let _ = libc::mprotect(page_start as *mut c_void, page_size, libc::PROT_READ);
+                    if full_page_relro {
+                        let _ =
+                            libc::mprotect(page_start as *mut c_void, page_size, libc::PROT_READ);
+                    }
                 }
             }
         }

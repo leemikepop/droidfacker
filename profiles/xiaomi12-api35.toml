@@ -70,8 +70,16 @@ secure = "1"
 [hardware]
 ram_kb = 8192000
 cpu_cores = 8
+cpu_max_freq_khz = 2995200
+cpu_hardware = "Qualcomm Technologies, Inc. SM8450"
+cpu_features = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint"
+cpu_implementer = "0x41"
+cpu_part = "0xd46"
 vulkan_vendor_id = 20803      # 0x5143 Qualcomm
+vulkan_device_id = 117637121  # 0x07030001 Adreno 730
 vulkan_device_type = 1        # VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
 vulkan_device_name = "Adreno (TM) 730"
 gles_vendor = "Qualcomm"
 gles_renderer = "Adreno (TM) 730"
+gles_version = "OpenGL ES 3.2 V@0615.0 (GIT@54c51e5b27, I0c4e0e0e25, 1699513012)"
+battery_level = 76

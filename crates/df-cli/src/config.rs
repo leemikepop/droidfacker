@@ -24,6 +24,10 @@ pub struct ZygiskSection {
     pub spoof_uname: bool,
     #[serde(default = "default_true")]
     pub spoof_supported_abis_jni: bool,
+    #[serde(default = "default_true")]
+    pub spoof_gpu: bool,
+    #[serde(default = "default_true")]
+    pub spoof_sensors: bool,
     #[serde(default)]
     pub target_packages: Vec<String>,
 }
@@ -34,6 +38,8 @@ impl Default for ZygiskSection {
             enabled: true,
             spoof_uname: true,
             spoof_supported_abis_jni: true,
+            spoof_gpu: true,
+            spoof_sensors: true,
             target_packages: vec![
                 "io.leemikepop.droidtells".into(),
                 "io.leemikepop.droidtells.armonly".into(),
@@ -58,6 +64,10 @@ pub struct RuntimeConfig {
     pub enable_susfs: bool,
     #[serde(default = "default_true")]
     pub hide_translator_maps: bool,
+    #[serde(default = "default_true")]
+    pub spoof_proc_hw: bool,
+    #[serde(default = "default_true")]
+    pub spoof_battery: bool,
     #[serde(default)]
     pub zygisk: ZygiskSection,
 }
@@ -85,6 +95,8 @@ impl Default for RuntimeConfig {
             sync_system_build_prop: true,
             enable_susfs: true,
             hide_translator_maps: true,
+            spoof_proc_hw: true,
+            spoof_battery: true,
             zygisk: ZygiskSection::default(),
         }
     }
@@ -174,5 +186,14 @@ pub struct ZygiskRuntimePolicy {
     pub abilist: Vec<String>,
     pub abilist64: Vec<String>,
     pub abilist32: Vec<String>,
+    pub spoof_gpu: bool,
+    pub spoof_sensors: bool,
+    pub vulkan_vendor_id: Option<u32>,
+    pub vulkan_device_id: Option<u32>,
+    pub vulkan_device_type: Option<u32>,
+    pub vulkan_device_name: Option<String>,
+    pub gles_vendor: Option<String>,
+    pub gles_renderer: Option<String>,
+    pub gles_version: Option<String>,
     pub target_packages: Vec<String>,
 }
