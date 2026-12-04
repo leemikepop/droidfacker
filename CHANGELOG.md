@@ -4,6 +4,58 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-04
 
+### Phase 1: Rust Cargo workspace, pristine prop engine, VFS/SUSFS, Zygisk v4, and module packager
+
+- **What:** Implemented the complete Phase 1 on-device KernelSU/Magisk module workspace on branch
+  `feat/phase1-core`:
+  - `crates/df-profile`: TOML profile schema, 8-field fingerprint parser, AOSP build-ID and release↔SDK
+    helpers, strict `build_coherence v2` pre-flight validator (all M2a rules + `vendor_api_after_first_api`
+    + live `SDK_INT` match), full-partition property expansion (`expand_boot_props`, `expand_late_abi_props`,
+    `expand_system_build_prop_overrides`).
+  - `crates/df-prop`: Pure Rust Bionic `/dev/__properties__/` engine — `PropertyInfoDb` binary trie parser
+    (`/dev/__properties__/property_info`), `PropAreaView` (short & long properties), `PropAreaBuilder`
+    (pristine full-arena compaction: `header.serial = 0`, zeroed 92-byte `dirty_backup_area`, `ro.*`
+    counter = 0 and strictly zero-padded value tails, balanced BST ordered by `cmp_prop_name`, zero holes,
+    zero empty trie leaves), `PropStore` (in-place inode-preserving rebuild + Android 14+
+    `appcompat_override/` dual-write), and `audit_area` forensic self-auditor mirroring `droidtells`
+    `spoof_traces`.
+  - `crates/df-vfs`: Deterministic `/system/build.prop` patcher + SELinux `u:object_r:system_file:s0`
+    bind-mount helper and `susfs_guard_lkm` adapter (`set_uname`, `add_sus_mount`, `add_sus_map` for
+    `libndk_translation.so`/`libhoudini.so`, `add_sus_path` with graceful fallback).
+  - `crates/df-cli` (`droidfackerd`): Single CLI binary with `--json` output (`validate`, `expand`,
+    `apply-boot`, `apply-late`, `audit`, `prop get|set|del`, `status`) and `/data/adb/droidfacker/config.toml`
+    runtime configuration (`abi_mode = auto|off|boot|hybrid`).
+  - `crates/df-zygisk`: Dual-ABI (`arm64-v8a` + `x86_64`) Zygisk v4 cdylib (`libdroidfacker.so`) with zero
+    COW prop areas and zero `libc` property hooks; unloads cleanly (`DLCLOSE_MODULE_LIBRARY`) in
+    non-targeted processes and PLT-hooks `uname` in targeted app libraries to resolve `isa_kernel_mismatch`.
+  - `module/`: KernelSU/Magisk module scripts (`module.prop`, `config.toml`, `customize.sh`,
+    `post-fs-data.sh`, `service.sh`) with LF enforcement.
+  - `scripts/build.py` & `.github/workflows/ci.yml`: Dual-ABI cross-compiler (`aarch64-linux-android` +
+    `x86_64-linux-android`), pure-Python ELF64 `PT_LOAD p_align >= 0x4000` (16 KB) verifier, and zip
+    packager (`dist/droidfacker-v0.1.0.zip`).
+  - Updated `docs/notes/environment.md` with MSVC BuildTools (`14.44.35207`) + Windows SDK (`10.0.26100.0`)
+    sandbox linker note and pyenv Python 3.13.2 path; updated `README.md` with build and CLI usage.
+- **Why:** Deliver the Phase 1 foundation targeting `droidtells`'s `build_coherence` (v1 + v2),
+  `spoof_traces`, and `abi_translation` families across both `arm64-v8a` and `x86_64` AVDs (4 KB and 16 KB
+  page sizes).
+- **Where:** `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `crates/df-profile/`, `crates/df-prop/`,
+  `crates/df-vfs/`, `crates/df-cli/`, `crates/df-zygisk/`, `module/`, `scripts/build.py`,
+  `.github/workflows/ci.yml`, `README.md`, `docs/notes/environment.md`, `CHANGELOG.md`. Branch
+  `feat/phase1-core`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 19/19 tests pass (`df-profile`: 9, `df-prop`: 7, `df-vfs`: 1,
+    `df-zygisk`: 2).
+  - `droidfackerd validate` CLI passed on `pixel7-api36.toml` (SDK 36), `pixel7-api37.toml` (SDK 37), and
+    `xiaomi12-api35.toml` (SDK 35).
+  - `python scripts/build.py --offline` (NDK `30.0.16138531`) → 0 warnings for both `aarch64-linux-android`
+    and `x86_64-linux-android`; all 4 ELFs verified `PT_LOAD p_align=[0x4000, 0x4000, 0x4000, 0x4000]`;
+    packed `dist/droidfacker-v0.1.0.zip` (1,379,415 bytes).
+- **Follow-ups:** End-to-end live AVD test on a throwaway API 36.0 `kernelsu-next-susfs` x86_64 AVD (run
+  `droidfackerd audit`, measure `droidtells` `universal` and `armOnly` before/after scores, record
+  empirical `post-fs-data` vs `service` ABI timing observations in `docs/notes/`), then begin Phase 2
+  (`gpu`, `sensors`, `hardware_specs`).
+
 ### Bootstrap repository docs, design spec, environment notes, and reference profiles
 
 - **What:** Created the initial documentation and planning foundation for `droidfacker`:

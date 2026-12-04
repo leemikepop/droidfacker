@@ -1,0 +1,6 @@
+id=droidfacker
+name=droidfacker
+version=v0.1.0
+versionCode=1
+author=leemikepop
+description=Pure on-device AVD identity & environment spoofing module (arm64-v8a + x86_64)

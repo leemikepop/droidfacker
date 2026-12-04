@@ -24,6 +24,34 @@ Pure on-device KernelSU / Magisk module (Rust Cargo workspace, dual-ABI `arm64-v
 | `module/` | KernelSU / Magisk module scripts (`customize.sh`, `post-fs-data.sh`, `service.sh`, `module.prop`) |
 | `profiles/` | Reference real-device TOML profiles matched to AVD Android API levels |
 
+## Build & Test
+
+Requires Rust (`aarch64-linux-android` and `x86_64-linux-android` targets), Android NDK (r27+/r28+/r30+), and Python 3.10+.
+
+```sh
+# Host unit tests & lint
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Cross-compile arm64-v8a + x86_64 release binaries, verify 16 KB ELF alignment, and pack module zip
+python scripts/build.py
+```
+
+The installable KernelSU / Magisk module zip lands at `dist/droidfacker-v0.1.0.zip`.
+
+### On-device CLI (`droidfackerd`)
+
+```sh
+# Validate a profile against build_coherence v2 rules
+droidfackerd validate /data/adb/droidfacker/profiles/pixel7-api36.toml --sdk 36
+
+# Forensic spoof_traces self-audit on /dev/__properties__
+droidfackerd audit --json
+
+# Check live SDK, arch, effective ABI mode, and SUSFS status
+droidfackerd status --json
+```
+
 ## Roadmap
 
 - **Phase 1**: Counter `build_coherence` (v1 + v2), `spoof_traces` (all 7 checks), and `abi_translation` (both `arm64-v8a` and `x86_64` AVDs, `universal` + `armOnly` flavors).

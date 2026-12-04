@@ -1,0 +1,30 @@
+# droidfacker runtime configuration (/data/adb/droidfacker/config.toml)
+
+# "auto" selects a profile matching live ro.build.version.sdk from profiles_dir,
+# or specify a profile ID (e.g. "pixel7-api36") or absolute path.
+profile = "auto"
+profiles_dir = "/data/adb/droidfacker/profiles"
+runtime_dir = "/data/adb/droidfacker/runtime"
+
+# ABI & native-bridge spoofing mode:
+#   "auto"   -> "boot" on arm64-v8a, "hybrid" on x86_64
+#   "off"    -> do not modify ABI or native-bridge properties
+#   "boot"   -> apply ABI/native-bridge mutations in post-fs-data (pre-zygote)
+#   "hybrid" -> apply ABI/native-bridge mutations in service after zygote initializes
+abi_mode = "auto"
+
+# Synchronize and bind-mount /system/build.prop to match runtime ro.system.* props
+sync_system_build_prop = true
+
+# Integrate with SUSFS (when susfs_guard_lkm is loaded)
+enable_susfs = true
+hide_translator_maps = true
+
+[zygisk]
+enabled = true
+spoof_uname = true
+spoof_supported_abis_jni = false
+target_packages = [
+    "io.leemikepop.droidtells",
+    "io.leemikepop.droidtells.armonly",
+]
