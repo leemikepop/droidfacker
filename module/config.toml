@@ -23,7 +23,7 @@ hide_translator_maps = true
 [zygisk]
 enabled = true
 spoof_uname = true
-spoof_supported_abis_jni = false
+spoof_supported_abis_jni = true
 target_packages = [
     "io.leemikepop.droidtells",
     "io.leemikepop.droidtells.armonly",

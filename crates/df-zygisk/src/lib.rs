@@ -8,6 +8,8 @@
 
 pub mod policy;
 #[cfg(target_os = "android")]
+mod elf_got;
+#[cfg(target_os = "android")]
 mod zygisk_abi;
 
 pub use policy::{copy_cstr_truncated, matches_target_package, ZygiskPolicy};

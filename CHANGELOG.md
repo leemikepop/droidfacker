@@ -4,6 +4,49 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-04
 
+### Phase 1.5: Native SUSFS v2.3.0 supercalls, JNI ABI sync, and `dl_iterate_phdr` translator GOT hook
+
+- **What:** Completed Phase 1.5 on branch `feat/phase1.5-susfs-zygisk`, bringing both `droidtells`
+  `universal` and `armOnly` flavors on an x86_64 API 36.0 AVD down to `likely_real (1.5)` and
+  `ADT offline: 0 low_risk` (matching real Xiaomi 12 / Pixel 7 ground-truth scores):
+  - `crates/df-vfs/src/susfs.rs`: Replaced `ksud susfs` CLI calls with native Rust SUSFS v2.3.0 kernel
+    supercalls (`syscall(SYS_reboot, 0xDEADBEEF, 0xFAFAFAFA, cmd_id, &mut payload)`), supporting
+    `SHOW_VERSION`, `SHOW_VARIANT`, `SHOW_ENABLED_FEATURES`, `SET_UNAME`,
+    `HIDE_SUS_MNTS_FOR_NON_SU_PROCS`, `ADD_SUS_MAP` (hides `/system/lib64/libndk_translation.so`), and
+    `ADD_SUS_PATH`, with unit tests verifying every `#[repr(C)]` struct size & `err` offset against
+    `susfs_supercall.c`'s `BUILD_BUG_ON` assertions.
+  - `crates/df-zygisk/src/zygisk_abi.rs` & `elf_got.rs`:
+    - Added JNI alignment of `Build.SUPPORTED_ABIS` / `SUPPORTED_64_BIT_ABIS` / `SUPPORTED_32_BIT_ABIS`
+      (verified against NDK `jni.h` vtable indices) to match `ro.product.cpu.abilist = arm64-v8a`.
+    - Added in-process `dl_iterate_phdr` ELF64 GOT patcher (`elf_got.rs`) targeting `uname` and `syscall`
+      inside `libndk_translation*.so` / `libhoudini*.so` during `postAppSpecialize` for ARM guest processes
+      (`instruction_set == "arm64"` / `"arm"`), working even after SUSFS `add_sus_map` hides the translator
+      from `/proc/self/maps`, while never touching `libc.so` or storing `ApiTable` past specialization.
+  - `crates/df-cli/src/{config,main}.rs` & `module/config.toml`: Enabled `spoof_supported_abis_jni = true`
+    by default and serialized `abilist64` / `abilist32` into `zygisk.json`.
+  - Recorded SUSFS supercall ABI notes in `docs/notes/environment.md` and full Phase 1.5 live AVD results
+    in `docs/notes/avd-phase1-results.md`.
+- **Why:** Eliminate the last three `abi_translation` tells (`mixed_arm_x86_abis`, `translator_mapped`,
+  `isa_kernel_mismatch`) plus kernel `uname.release` and mount hiding on x86_64 AVDs without COW property
+  areas or `libc.so` hooks.
+- **Where:** `crates/df-vfs/src/susfs.rs`, `crates/df-zygisk/src/{lib,policy,zygisk_abi,elf_got}.rs`,
+  `crates/df-cli/src/{config,main}.rs`, `module/config.toml`, `docs/notes/environment.md`,
+  `docs/notes/avd-phase1-results.md`, `CHANGELOG.md`. Branch `feat/phase1.5-susfs-zygisk`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 21/21 passed (including SUSFS kernel ABI layout checks).
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned.
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs-v3.4.2-110-g2eed7e95` + `Zygisk-Next 1.5.3` +
+    `droidfacker-v0.1.0.zip`, AVD deleted after run, 0 stray emulator/qemu processes):
+    - SUSFS `set_uname`, `hide_sus_mnts_for_non_su_procs(true)`, `add_sus_map(/system/lib64/libndk_translation.so)`
+      all succeeded (`warnings: []`).
+    - `droidfackerd audit` → **353 / 353 property areas clean, 0 failed**.
+    - `droidtells` `universal`: **`likely_real` (1.5)**, `abi_translation = 0.0`, **ADT offline `0 low_risk`**.
+    - `droidtells` `armOnly`: **`likely_real` (1.5)**, `abi_translation = 0.0` (`native.uname.machine = aarch64`,
+      `native.maps.translators = []`), **ADT offline `0 low_risk`**.
+- **Follow-ups:** Begin Phase 2 (`gpu` Vulkan/GLES, `sensors` MEMS noise & timestamp jitter, and
+  `hardware_specs` `/proc/meminfo` + `/proc/cpuinfo` via SUSFS `CMD_SUSFS_OPEN_REDIRECT` & `df-zygisk`).
+
 ### Live API 36.0 AVD verification & AOSP `property_info` / SUSFS script fixes
 
 - **What:** Fixed two real-world issues discovered on the first live throwaway API 36.0 `kernelsu-next-susfs`
