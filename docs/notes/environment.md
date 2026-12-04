@@ -1,0 +1,150 @@
+# Development Environment & Device Baseline Notes
+
+Measured and verified facts about the local dev host, sibling workspaces, AVD test platform, and real-device
+baselines. Update this file whenever toolchains, AVD images, or device observations change so future agents
+never have to re-probe from scratch.
+
+> **Privacy rule**: Never put local absolute user paths (use `%LOCALAPPDATA%` / `$HOME`), ADB serials, IMEI,
+> MAC addresses, Android IDs, or personal account info in this file.
+
+---
+
+## 1. Host Machine & Toolchains (Verified 2026-12-04)
+
+- **OS**: Windows (PowerShell 5.1 default shell; Git Bash also available, set `MSYS_NO_PATHCONV=1` there).
+- **Android SDK / NDK** (`%LOCALAPPDATA%\Android\Sdk\ndk\`):
+  - `27.0.12077973`
+  - `28.2.13676358`
+  - `30.0.14904198`
+  - `30.0.16138531` (also used by `droidtells` Gradle build)
+  - Note: NDK r28+ / r30 linkers natively support 16 KB page alignment via `-Wl,-z,max-page-size=16384`.
+- **Rust (`rustup` / `cargo`)**:
+  - Installed natively on Windows (`%USERPROFILE%\.cargo\bin`, verified 2026-12-04):
+    - `rustc 1.100.1 (20ddd0171 2026-11-25)`
+    - `cargo 1.100.1 (3acc79c0c 2026-11-05)`
+    - Active toolchain: `stable-x86_64-pc-windows-msvc`
+    - Targets: `x86_64-pc-windows-msvc` (host tests), `aarch64-linux-android`, `x86_64-linux-android`.
+  - Note: In non-login shells where `%USERPROFILE%\.cargo\bin` is not yet in `PATH`, prepend
+    `%USERPROFILE%\.cargo\bin` or invoke `cargo.exe` / `rustup.exe` directly.
+- **GitHub CLI (`gh`)**:
+  - Logged in as `leemikepop` (HTTPS, scopes: `gist`, `read:org`, `repo`, `workflow`).
+  - Remote repository: `https://github.com/leemikepop/droidfacker` (public, created 2026-12-04).
+- **Docker Desktop**:
+  - Installed (`docker.exe` on PATH) and available on the host.
+  - Maintainer policy (2026-12-04): If Docker Desktop is not currently running when needed, agents are
+    permitted to start it.
+- **Other host tools**: `git`, `gh`, `python` (pyenv-win).
+- **Git identity**: `leemikepop <42738180+leemikepop@users.noreply.github.com>`.
+
+---
+
+## 2. Sibling Workspaces
+
+- **`../avd-kernelsu-x86_64`** (HEAD `a2e78cd` as of 2026-12-04):
+  - Provides stock-kernel LKM rooting for x86_64 AVDs (API 33–37.2, 4 KB and 16 KB images) without replacing
+    `kernel-ranchu`.
+  - Variants: `kernelsu` (v3.3.1), `kernelsu-next` (v3.4.2), and preview `kernelsu-next-susfs` (ships
+    `susfs_guard_lkm_avd` KernelSU module zip).
+  - Canonical test image aligned with `droidtells`: **API 36.0 `google_apis_playstore` x86_64** (4 KB pages,
+    kernel `6.6.66-android15-8`, Build ID `13070261`, full SUSFS hooks working).
+  - SUSFS interfaces when `susfs_guard_lkm_avd` is loaded:
+    - Detection: `[ -d /sys/module/susfs_guard_lkm ] || [ -e /proc/susfs_path ]`.
+    - Status CLI: `/data/adb/ksud susfs version` and `/data/adb/ksud susfs support`.
+    - Rule interfaces: SUSFS supercalls (as used by `ksu_susfs`) and procfs files (e.g. `/proc/susfs_path`).
+    - Note: Upstream arm64 `ksu_susfs` binaries do **not** run on x86_64; `droidfacker` must talk to SUSFS
+      natively (via `ksud susfs` / procfs / supercall ioctl from Rust compiled for both arm64 and x86_64).
+  - 16 KB page-size images (`google_apis_playstore_ps16k` on API 35, 36.0, 37.1, 37.2):
+    - KernelSU-Next manager's `libksud.so` is 4 KB aligned; `avd-ksu.py ksud` installs a 16 KB aligned
+      `/data/adb/ksud`, and module installation uses `/data/adb/ksud module install <zip>` from shell.
+    - All `droidfacker` binaries and `.so` files MUST link with `-Wl,-z,max-page-size=16384`.
+  - A13 (API 33) and A14 (API 34) x86_64 AVD kernels lack IBT, so SUSFS only hides paths partially there
+    (`stat`/`open`/`access`/`statx` → `ENOENT`, while `O_PATH`/`mkdir`/readdir remain visible).
+
+- **`../droidtells`** (`main` at `a835d5c`, `docs/m2a-plan` worktree at `4e188cc` as of 2026-12-04):
+  - Two APK flavors:
+    - `io.leemikepop.droidtells` (`universal`: ships `arm64-v8a` + `x86_64` native libs)
+    - `io.leemikepop.droidtells.armonly` (`armOnly`: ships `arm64-v8a` only, forcing `libndk_translation.so`
+      on x86_64 AVDs)
+  - Headless scan trigger: `am start` with `--ez headless true` writes JSON report to app-specific directory.
+  - Scorer: `droidtells-score <report.json> [--adt] [--json]` (Python 3.11+).
+  - M1 verdict on stock API 36.0 AVD: `universal` = `review (4.0)`, `armOnly` = `likely_virtual (4.0)`.
+
+---
+
+## 3. Stock AVD Baseline Observations (API 36.0 x86_64)
+
+Sourced from `../droidtells/docs/notes/ndk-translation-observations.md` and `avd-gpu-sensors-hardware.md`:
+
+- **Identity**: `google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys`,
+  SDK 36, board `goldfish_x86_64`, model/product `sdk_gphone64_x86_64`.
+- **Kernel**: `6.6.66-android15-8-gb66429556fb8-ab13070261`, `uname.machine = x86_64`.
+- **ABI / Translation**:
+  - `SUPPORTED_ABIS`: `["x86_64", "arm64-v8a"]`.
+  - Native bridge props: `ro.dalvik.vm.native.bridge=libndk_translation.so`,
+    `ro.enable.native.bridge.exec=1`, `ro.dalvik.vm.isa.arm=x86`, `ro.dalvik.vm.isa.arm64=x86_64`.
+  - `/system/lib64/libndk_translation.so` is preloaded into **every** app process (both `universal` and
+    `armOnly` show it in `/proc/self/maps`).
+  - `libndk_translation` translates `getauxval(AT_HWCAP)` (`0x19b` arm64 flags on `armOnly` vs `0xf8bfbff`
+    x86 flags on `universal`), but does **not** translate `uname().machine` (stays `x86_64`).
+- **GPU (default headless lab mode)**:
+  - Vulkan: `llvmpipe`, `deviceType = 4 (CPU)`, `vendorID = 0x10005 (Mesa)`.
+  - `-gpu host`: `deviceType = 2 (DISCRETE_GPU)`, `vendorID = 0x10DE (NVIDIA)`.
+  - `-gpu swiftshader_indirect`: `deviceType = 4 (CPU)`, `vendorID = 0x1AE0 (Google)`.
+  - GLES: 3.0 SwiftShader translator (`ro.opengles.version = 196608`).
+- **Sensors**: 20 sensors (Goldfish accelerometer/gyro/magnetometer/etc. + AOSP fusion). All declared
+  `android.hardware.sensor.*` features have matching sensors (no feature-without-sensor desync).
+- **Hardware**: `MemTotal` ~2.5 GB (2,531,840 kB), 4 CPUs, `/proc/cpuinfo` exposes host Intel CPU +
+  `hypervisor` flag, `cpuinfo_max_freq` = 2700000, display 320×640 @ 160 dpi (default headless profile),
+  1 back camera while features declare `camera.front` and `camera.flash`.
+
+---
+
+## 4. Real-Device Reference Baselines (Redacted)
+
+Sourced from `../droidtells/docs/notes/real-device-observations.md` and `partition-rule-firmware-study.md`.
+These are the maintainer's real phones used as ground truth in `droidtells` (all personal identifiers omitted):
+
+### A. Xiaomi 12 (`2201123G`) — Stock, Unrooted, Bootloader Locked (`baseline-real`)
+- **Android / Build**: HyperOS `OS3.0.3.0.VLCTWXM`, Android 15 (`SDK_INT = 35`),
+  `Xiaomi/cupid_global/cupid:15/AQ3A.250226.002/OS3.0.3.0.VLCTWXM:user/release-keys`.
+- **Kernel**: Stock GKI `5.10.236-android12-9-00003-gfb24cf99ad97-ab14313284`, `uname.machine = aarch64`.
+- **ABIs**: `["arm64-v8a", "armeabi-v7a", "armeabi"]`, `AT_HWCAP = 0xefbfffff`, zero translator maps,
+  native bridge props absent or `0`.
+- **API levels**: `ro.product.first_api_level = 31`, `ro.vendor.api_level = 31` (GRF: vendor frozen at Android 12).
+- **Partition pattern (genuine OEM behavior)**:
+  - `ro.system.build.fingerprint`: `qti/missi/missi:15/AQ3A.250226.002/...` (shared system image)
+  - `ro.system_ext.build.fingerprint`: `qti/missi/missi:15/...`
+  - `ro.product.build.fingerprint`: `Xiaomi/cupid/missi:15/AQ3A.250226.002/...`
+  - `ro.vendor.build.fingerprint`: `Xiaomi/cupid_global/cupid:12/SKQ1.230401.001/...` (carries device identity, older GRF release)
+  - `ro.odm.build.fingerprint`: `Xiaomi/cupid_global/cupid:12/SKQ1.230401.001/...`
+  - `ro.boot.verifiedbootstate = green`, `ro.boot.vbmeta.device_state = locked` (matches `/proc/bootconfig`).
+
+### B. Google Pixel 7 (`panther`) — Rooted (`real-rooted`, NOT stock)
+- **Android / Build**: Android 17 (`SDK_INT = 37`),
+  `google/panther/panther:17/CP3A.261005.002.A1/16269273:user/release-keys`.
+- **Kernel**: Custom kernel (`blu_spark r283`) with KernelSU, SUSFS, Zygisk, and hiding/spoofing modules.
+  SUSFS spoofs `uname().release` to `6.1.162-android14-11-g9dd05ae3a1de-ab16261587` (apps cannot read
+  `/proc/version` due to SELinux).
+- **Partition pattern (from actual `/system/build.prop` & partitions)**:
+  - `ro.system.build.fingerprint`: `google/generic_system_google/generic:17/...` (genuine factory value!)
+  - `ro.system_ext/product/vendor/odm/bootimage.build.fingerprint`: `google/panther/panther:17/...`
+- **Important spoofing pitfall observed on this phone**:
+  - A module lowered `ro.product.first_api_level` from `33` to `32`, leaving init-derived
+    `ro.vendor.api_level` at `33` (`vendor_api_level > first_api_level` — impossible on stock firmware!).
+  - **`droidfacker` lesson**: Whenever spoofing `ro.product.first_api_level`, always keep
+    `ro.vendor.api_level` and `ro.board.api_level` consistent with it.
+
+### C. Key Rules from `droidtells`'s 96-Firmware Study
+- System-side partitions (`system`, `system_ext`, `product`) carry the **OS build** (release must match,
+  AOSP build ID must match); their device name is often a shared generic image (`generic_system_google`,
+  `missi`, `qssi`, etc.).
+- Vendor-side partitions (`vendor`, `odm`, `vendor_dlkm`) carry the **device identity** (device matches
+  claimed device, or `ro.product.{vendor,odm}.device` matches with same brand); vendor release may be older
+  (GRF) but **never newer** than claimed system release.
+- Since SDK 35, `ro.board.api_level` can use `YYYYMM` format (`202404` = 35, `202504` = 36, `202604` = 37).
+- App-readable vs unreadable partitions (SELinux `appdomain`):
+  - Readable: `ro.build.*`, `ro.product.*`, `ro.system.build.*`, `ro.system_ext.build.*`,
+    `ro.product.vendor.*`, `ro.vendor.build.fingerprint`, `ro.vendor.build.id`,
+    `ro.vendor.build.version.release`, `ro.odm.build.fingerprint`, `ro.{vendor,odm,system}_dlkm.build.fingerprint`,
+    `ro.board.{api_level,first_api_level}`, `ro.vendor.api_level`, `ro.soc.*`, `ro.dalvik.*`, `/system/build.prop`.
+  - Not app-readable: `ro.bootimage.*`, `ro.odm.build.id`, `/vendor/build.prop`, `/proc/version`.

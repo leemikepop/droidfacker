@@ -1,0 +1,8 @@
+/target/
+/dist/
+*.zip
+*.img
+*.apk
+*.log
+.DS_Store
+Thumbs.db
