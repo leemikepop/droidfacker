@@ -4,6 +4,49 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-04
 
+### Phase 3: Zero-dependency KernelSU / Magisk WebUI & `droidfackerd` JSON management contracts
+
+- **What:** Completed Phase 3 on branch `feat/phase3-webui`, adding a self-contained KernelSU / APatch / MMRL
+  WebUI over versioned `droidfackerd --json` management commands:
+  - `crates/df-cli/src/{config,main}.rs`:
+    - Added `profiles list --json` (discovers `.toml` profiles and pre-flight validates each against live SDK).
+    - Added `config get --json` and `config set --json` (atomic `config.toml` updates with immediate
+      `runtime/zygisk.json` refresh and `reboot_required` reporting).
+    - Added `audit --summary --json` (compact counts + only failed area reports for lightweight WebView RPC).
+    - Added `logs --json` (reads `post-fs-data.log`, `service.log`, `state.json`, and `zygisk.json`).
+    - Enriched `status --json` with `configured_profile`, `resolved_profile_id`, `live_model`,
+      `live_fingerprint`, and `zygisk_enabled`.
+    - Added unit tests for atomic config save/reload, CLI `config set` parsing, and `list_profiles`.
+  - `module/webroot/{index.html,style.css,ksu.js,app.js}`:
+    - Built a ~42 KB zero-dependency ES-module WebUI (Dashboard, Profiles, Settings, Audit & Logs) calling
+      `droidfackerd --json` through KernelSU's `window.ksu.exec` bridge with strict shell quoting and
+      automatic offline desktop Preview Mode when `window.ksu` is absent.
+    - Applied light/dark `color-scheme` + `light-dark()` with `prefers-color-scheme` fallback, `accent-color`
+      with `@supports not` fallback, semantic landmarks/tables/forms, keyboard-navigable tabs, native
+      `<dialog>` log viewer, centralized `aria-live="polite"` status announcer, and DOM-only rendering (zero
+      dynamic `innerHTML`).
+  - `scripts/build.py` & `.gitattributes`: Packed `module/webroot/*` into `webroot/` inside
+    `dist/droidfacker-v0.1.0.zip` with LF line endings enforced.
+- **Why:** Provide an accessible, zero-dependency on-device UI for profile switching, Zygisk/SUSFS toggles,
+  forensic audits, and boot/service log inspection without duplicating backend logic or adding Node build
+  toolchains to the module build.
+- **Where:** `crates/df-cli/src/{config,main}.rs`, `module/webroot/{index.html,style.css,ksu.js,app.js}`,
+  `scripts/build.py`, `.gitattributes`, `README.md`, `CHANGELOG.md`. Branch `feat/phase3-webui`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 32/32 passed.
+  - `node --check module/webroot/ksu.js` & `node --check module/webroot/app.js` → syntax clean.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    `webroot/{index.html,style.css,app.js,ksu.js}` verified inside `dist/droidfacker-v0.1.0.zip`.
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs-v3.4.2-110-g2eed7e95` + `droidfacker-v0.1.0.zip`, AVD
+    deleted after run, 0 stray emulator/qemu processes):
+    - Verified `/data/adb/modules/droidfacker/webroot/{index.html,style.css,app.js,ksu.js}` installed cleanly.
+    - Verified live `droidfackerd --json` for `status`, `profiles list`, `config get`, `config set` (immediate
+      `zygisk.json` refresh with `reboot_required=false`), `audit --summary` (`353/353 clean, ok=true`), and
+      `logs`.
+- **Follow-ups:** Re-verify against `droidtells` once its M2 GPU/sensor/hardware collectors land, and test
+  interactive WebUI rendering inside KernelSU-Next Manager when desired.
+
 ### Phase 2: Hardware procfs `open_redirect`, realistic battery state, Vulkan/GLES GPU & MEMS sensor GOT hooks
 
 - **What:** Completed Phase 2 on branch `feat/phase2-hw-gpu-sensors`, adding pure on-device countermeasures for

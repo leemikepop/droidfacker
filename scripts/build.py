@@ -242,6 +242,16 @@ def pack_zip(outputs: dict[str, tuple[Path, Path]], out_zip: Path) -> None:
         for prof in sorted((ROOT / "profiles").glob("*.toml")):
             write_lf_text(zf, f"profiles/{prof.name}", prof.read_text(encoding="utf-8"), 0o644)
 
+        webroot_dir = ROOT / "module" / "webroot"
+        if webroot_dir.is_dir():
+            for asset in sorted(webroot_dir.rglob("*")):
+                if asset.is_file():
+                    rel = asset.relative_to(webroot_dir).as_posix()
+                    if asset.suffix.lower() in {".html", ".css", ".js", ".json", ".svg", ".txt"}:
+                        write_lf_text(zf, f"webroot/{rel}", asset.read_text(encoding="utf-8"), 0o644)
+                    else:
+                        write_binary(zf, f"webroot/{rel}", asset, 0o644)
+
         for abi, (cli_bin, zygisk_so) in outputs.items():
             write_binary(zf, f"bin/{abi}/droidfackerd", cli_bin, 0o755)
             write_binary(zf, f"zygisk/{abi}.so", zygisk_so, 0o644)

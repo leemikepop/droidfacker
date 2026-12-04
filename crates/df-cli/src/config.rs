@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ pub const DEFAULT_CONFIG_PATH: &str = "/data/adb/droidfacker/config.toml";
 pub const DEFAULT_PROFILES_DIR: &str = "/data/adb/droidfacker/profiles";
 pub const DEFAULT_RUNTIME_DIR: &str = "/data/adb/droidfacker/runtime";
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum AbiMode {
     #[default]
@@ -112,6 +113,25 @@ impl RuntimeConfig {
         toml::from_str(&raw).map_err(|e| format!("failed to parse config {}: {e}", path.display()))
     }
 
+    pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("failed to create config dir {}: {e}", parent.display()))?;
+            }
+        }
+        let serialized = toml::to_string_pretty(self)
+            .map_err(|e| format!("failed to serialize config: {e}"))?;
+        let header = "# droidfacker runtime configuration (/data/adb/droidfacker/config.toml)\n\n";
+        let content = format!("{header}{serialized}");
+        let tmp = path.with_extension("toml.tmp");
+        fs::write(&tmp, content.as_bytes())
+            .map_err(|e| format!("failed to write temp config {}: {e}", tmp.display()))?;
+        fs::rename(&tmp, path)
+            .map_err(|e| format!("failed to replace config {}: {e}", path.display()))?;
+        Ok(())
+    }
+
     pub fn effective_abi_mode(&self) -> AbiMode {
         match self.abi_mode {
             AbiMode::Auto => {
@@ -196,4 +216,75 @@ pub struct ZygiskRuntimePolicy {
     pub gles_renderer: Option<String>,
     pub gles_version: Option<String>,
     pub target_packages: Vec<String>,
+}
+
+impl ZygiskRuntimePolicy {
+    pub fn from_config_and_profile(cfg: &RuntimeConfig, prof: &df_profile::Profile) -> Self {
+        let hw = prof.hardware.as_ref();
+        Self {
+            enabled: cfg.zygisk.enabled,
+            spoof_uname: cfg.zygisk.spoof_uname,
+            uname_machine: prof
+                .kernel
+                .as_ref()
+                .map(|k| k.uname_machine.clone())
+                .unwrap_or_else(|| "aarch64".into()),
+            uname_release: prof.kernel.as_ref().map(|k| k.uname_release.clone()),
+            spoof_supported_abis_jni: cfg.zygisk.spoof_supported_abis_jni,
+            abilist: prof.abi.abilist.clone(),
+            abilist64: prof.abi.abilist64.clone(),
+            abilist32: prof.abi.abilist32.clone(),
+            spoof_gpu: cfg.zygisk.spoof_gpu,
+            spoof_sensors: cfg.zygisk.spoof_sensors,
+            vulkan_vendor_id: hw.and_then(|h| h.vulkan_vendor_id),
+            vulkan_device_id: hw.and_then(|h| h.vulkan_device_id),
+            vulkan_device_type: hw.and_then(|h| h.vulkan_device_type),
+            vulkan_device_name: hw.and_then(|h| h.vulkan_device_name.clone()),
+            gles_vendor: hw.and_then(|h| h.gles_vendor.clone()),
+            gles_renderer: hw.and_then(|h| h.gles_renderer.clone()),
+            gles_version: hw.and_then(|h| h.gles_version.clone()),
+            target_packages: cfg.zygisk.target_packages.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_config_save_and_reload_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "droidfacker-cfg-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let cfg_path = dir.join("config.toml");
+
+        let cfg = RuntimeConfig {
+            profile: "pixel7-api36".into(),
+            abi_mode: AbiMode::Hybrid,
+            spoof_battery: false,
+            zygisk: ZygiskSection {
+                spoof_gpu: true,
+                target_packages: vec![
+                    "io.leemikepop.droidtells".into(),
+                    "com.example.test".into(),
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        cfg.save_atomic(&cfg_path).expect("save_atomic");
+        let reloaded = RuntimeConfig::load_or_default(&cfg_path).expect("reload");
+
+        assert_eq!(reloaded.profile, "pixel7-api36");
+        assert_eq!(reloaded.abi_mode, AbiMode::Hybrid);
+        assert!(!reloaded.spoof_battery);
+        assert!(reloaded.zygisk.spoof_gpu);
+        assert_eq!(reloaded.zygisk.target_packages.len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

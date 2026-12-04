@@ -21,9 +21,9 @@ Pure on-device KernelSU / Magisk module (Rust Cargo workspace, dual-ABI `arm64-v
 | `crates/df-profile` | TOML device profile schema, full-partition property expansion, and pre-flight `build_coherence` v2 validator |
 | `crates/df-prop` | Pure Rust Bionic `/dev/__properties__/` parser, pristine arena rebuilder/compactor (`counter=0`, zero-padded tail, zero holes, `appcompat_override` sync), and self-audit CLI |
 | `crates/df-vfs` | Consistent `/system/build.prop` bind-mount, `/proc/{cpuinfo,meminfo}` & cpufreq staging, realistic battery state, and native SUSFS v2.3.0 supercalls (including `open_redirect`) |
-| `crates/df-cli` (`droidfackerd`) | Single dual-arch static CLI binary with TOML config & structured JSON output |
+| `crates/df-cli` (`droidfackerd`) | Single dual-arch static CLI binary with TOML config & structured JSON output (status, profiles, config get/set, audit, logs) |
 | `crates/df-zygisk` | Dual-arch Zygisk v4 module (pure GOT/PLT, zero inline/`libc.so` hooks): `abi_translation`, Vulkan/GLES GPU identity, and MEMS sensor micro-noise/jitter |
-| `module/` | KernelSU / Magisk module scripts (`customize.sh`, `post-fs-data.sh`, `service.sh`, `module.prop`) |
+| `module/` | KernelSU / Magisk module scripts (`customize.sh`, `post-fs-data.sh`, `service.sh`, `module.prop`) + zero-dependency WebUI (`module/webroot/`) |
 | `profiles/` | Reference real-device TOML profiles matched to AVD Android API levels |
 
 ## Build & Test
@@ -50,12 +50,25 @@ droidfackerd validate /data/adb/droidfacker/profiles/pixel7-api36.toml --sdk 36
 # Forensic spoof_traces self-audit on /dev/__properties__
 droidfackerd audit --json
 
-# Check live SDK, arch, effective ABI mode, and SUSFS status
+# Check live SDK, arch, active profile, effective ABI mode, and SUSFS status
 droidfackerd status --json
+
+# List profiles validated against live SDK, or update config.toml atomically
+droidfackerd profiles list --json
+droidfackerd config get --json
+droidfackerd config set --profile pixel7-api36 --spoof-gpu true --json
+
+# Inspect compact audit summary or boot/service logs (used by KernelSU WebUI)
+droidfackerd audit --summary --json
+droidfackerd logs --json
 ```
+
+### KernelSU / APatch / MMRL WebUI
+
+Opening the module's WebUI button in KernelSU / KernelSU-Next / APatch / MMRL loads `webroot/index.html`, a zero-dependency interface backed exclusively by `droidfackerd --json` (Dashboard, Profiles, Settings, Forensic Audit & Logs). Opening `module/webroot/index.html` in a desktop browser automatically runs in offline Preview Mode.
 
 ## Roadmap
 
 - **Phase 1 & 1.5 (Done)**: Counter `build_coherence` (v1 + v2), `spoof_traces` (all 7 checks), and `abi_translation` (both `arm64-v8a` and `x86_64` AVDs, `universal` + `armOnly` flavors).
 - **Phase 2 (Done)**: Counter `gpu` (Vulkan/GLES), `sensors` (MEMS accelerometer/gyro/magnetometer micro-noise & monotonic timestamp jitter), `hardware_specs` (`/proc/meminfo`, `/proc/cpuinfo`, `cpuinfo_max_freq` via SUSFS `open_redirect`), and emulator battery signatures (`always_full_charging_battery`) — all on-device with zero inline hooks.
-- **Phase 3 (Planned)**: Optional WebUI over `droidfackerd` JSON contracts (inspired by `Duck-ToolBox` and `device_faker`).
+- **Phase 3 (Done)**: Zero-dependency KernelSU / Magisk WebUI (`module/webroot/`) built strictly over `droidfackerd --json` contracts with live profile switching, settings management, forensic audit summary, and log viewer.

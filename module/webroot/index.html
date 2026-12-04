@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>droidfacker — Device Identity Console</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>droidfacker</h1>
+        <span id="env-badge" class="pill pill-muted">Connecting...</span>
+      </div>
+      <button id="btn-refresh" type="button" class="btn btn-secondary">Refresh</button>
+    </div>
+    <nav aria-label="Primary" class="tabs-bar">
+      <div role="tablist" aria-label="Sections" class="tablist">
+        <button id="tab-dashboard" role="tab" type="button" aria-selected="true" aria-controls="panel-dashboard" tabindex="0">Dashboard</button>
+        <button id="tab-profiles" role="tab" type="button" aria-selected="false" aria-controls="panel-profiles" tabindex="-1">Profiles</button>
+        <button id="tab-settings" role="tab" type="button" aria-selected="false" aria-controls="panel-settings" tabindex="-1">Settings</button>
+        <button id="tab-audit" role="tab" type="button" aria-selected="false" aria-controls="panel-audit" tabindex="-1">Audit &amp; Logs</button>
+      </div>
+    </nav>
+  </header>
+
+  <div id="live-status" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+  <main id="main-content" tabindex="-1">
+    <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" class="panel">
+      <div class="grid-two">
+        <article class="card">
+          <h2>Active Identity</h2>
+          <dl class="kv-list" id="identity-kv"></dl>
+        </article>
+        <article class="card">
+          <h2>Runtime &amp; SUSFS</h2>
+          <dl class="kv-list" id="runtime-kv"></dl>
+          <div id="susfs-features" class="chip-row" aria-label="SUSFS enabled features"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <h2>Quick Actions</h2>
+        <div class="action-row">
+          <button id="btn-quick-audit" type="button" class="btn btn-primary">Run Forensic Audit</button>
+          <button id="btn-apply-late" type="button" class="btn btn-secondary">Re-run Service Stage (apply-late)</button>
+        </div>
+        <p class="hint">
+          Property mutations run in <code>post-fs-data</code> (pre-zygote) via pristine arena compaction.
+          Zygisk toggle updates take effect on the next app launch; profile or boot-stage changes require a cold reboot.
+        </p>
+      </article>
+    </section>
+
+    <section id="panel-profiles" role="tabpanel" aria-labelledby="tab-profiles" class="panel" hidden>
+      <article class="card">
+        <div class="card-head">
+          <h2>Device Profiles</h2>
+          <button id="btn-profile-auto" type="button" class="btn btn-secondary">Use Auto (Match Live SDK)</button>
+        </div>
+        <p class="hint">
+          Profiles live in <code>/data/adb/droidfacker/profiles/*.toml</code> and are pre-flight checked against
+          <code>build_coherence v2</code> rules for the running Android SDK.
+        </p>
+        <div id="profiles-list" class="profile-grid"></div>
+      </article>
+    </section>
+
+    <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="panel" hidden>
+      <form id="settings-form" class="stack" novalidate>
+        <fieldset class="card">
+          <legend>Boot, VFS &amp; SUSFS Controls</legend>
+
+          <div class="field">
+            <label for="cfg-abi-mode">ABI &amp; Native-Bridge Mode</label>
+            <span id="cfg-abi-mode-hint" class="field-hint"><code>auto</code> selects <code>hybrid</code> on x86_64 AVDs and <code>boot</code> on arm64-v8a.</span>
+            <select id="cfg-abi-mode" name="abi_mode" aria-describedby="cfg-abi-mode-hint">
+              <option value="auto">auto (Recommended)</option>
+              <option value="hybrid">hybrid (x86_64 post-zygote + JNI sync)</option>
+              <option value="boot">boot (arm64-v8a pre-zygote)</option>
+              <option value="off">off (leave ABI props untouched)</option>
+            </select>
+          </div>
+
+          <div class="check-group">
+            <label class="check-row" for="cfg-sync-build-prop">
+              <input id="cfg-sync-build-prop" type="checkbox" class="styled-check">
+              <span>Sync &amp; bind-mount <code>/system/build.prop</code> (RO + SELinux <code>system_file</code>)</span>
+            </label>
+            <label class="check-row" for="cfg-enable-susfs">
+              <input id="cfg-enable-susfs" type="checkbox" class="styled-check">
+              <span>Enable SUSFS v2.3.0 supercalls (<code>uname</code>, mount hiding, <code>sus_map</code>, <code>open_redirect</code>)</span>
+            </label>
+            <label class="check-row" for="cfg-hide-translator">
+              <input id="cfg-hide-translator" type="checkbox" class="styled-check">
+              <span>Hide native-bridge translator maps (<code>libndk_translation.so</code> / <code>libhoudini.so</code>)</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-proc-hw">
+              <input id="cfg-spoof-proc-hw" type="checkbox" class="styled-check">
+              <span>Spoof <code>/proc/cpuinfo</code>, <code>/proc/meminfo</code> &amp; cpufreq for unmounted apps</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-battery">
+              <input id="cfg-spoof-battery" type="checkbox" class="styled-check">
+              <span>Apply realistic unplugged discharging battery state in <code>service</code> stage</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>Zygisk v4 Runtime Hooks (Zero Inline / Zero <code>libc.so</code> Hooks)</legend>
+
+          <div class="check-group">
+            <label class="check-row" for="cfg-zygisk-enabled">
+              <input id="cfg-zygisk-enabled" type="checkbox" class="styled-check">
+              <span>Enable <code>df-zygisk</code> module for target packages</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-uname">
+              <input id="cfg-spoof-uname" type="checkbox" class="styled-check">
+              <span>Spoof <code>uname().machine</code> for ARM guest processes on x86_64 AVDs</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-abis-jni">
+              <input id="cfg-spoof-abis-jni" type="checkbox" class="styled-check">
+              <span>Align Java <code>Build.SUPPORTED_ABIS*</code> via JNI</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-gpu">
+              <input id="cfg-spoof-gpu" type="checkbox" class="styled-check">
+              <span>Spoof Vulkan (<code>VkPhysicalDeviceProperties*</code>) &amp; GLES (<code>glGetString</code>)</span>
+            </label>
+            <label class="check-row" for="cfg-spoof-sensors">
+              <input id="cfg-spoof-sensors" type="checkbox" class="styled-check">
+              <span>Inject MEMS thermal noise &amp; monotonic timestamp jitter in <code>libsensor.so</code></span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="cfg-target-packages">Target Packages</label>
+            <span id="cfg-target-packages-hint" class="field-hint">One package name per line (or comma-separated). Use <code>*</code> to target all apps. Non-targeted processes unload immediately.</span>
+            <textarea id="cfg-target-packages" rows="4" aria-describedby="cfg-target-packages-hint" spellcheck="false" autocomplete="off"></textarea>
+          </div>
+        </fieldset>
+
+        <div class="action-row">
+          <button id="btn-save-settings" type="submit" class="btn btn-primary">Save Configuration</button>
+          <button id="btn-reload-settings" type="button" class="btn btn-secondary">Discard Unsaved</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" class="panel" hidden>
+      <article class="card">
+        <div class="card-head">
+          <h2>Forensic Property Audit</h2>
+          <button id="btn-run-audit" type="button" class="btn btn-primary">Run Audit</button>
+        </div>
+        <div id="audit-summary-banner" class="audit-banner">Click "Run Audit" to inspect all <code>/dev/__properties__/</code> context areas.</div>
+        <div class="table-wrap">
+          <table>
+            <caption>Property area forensic audit summary</caption>
+            <thead>
+              <tr>
+                <th scope="col">Metric</th>
+                <th scope="col">Result</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body">
+              <tr><th scope="row">Status</th><td>Not run yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="audit-failures" class="stack" hidden></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Runtime Logs &amp; State Snapshots</h2>
+          <button id="btn-load-logs" type="button" class="btn btn-secondary">Refresh Logs</button>
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn btn-secondary" data-log-key="post_fs_data_log">post-fs-data.log</button>
+          <button type="button" class="btn btn-secondary" data-log-key="service_log">service.log</button>
+          <button type="button" class="btn btn-secondary" data-log-key="state_json">state.json</button>
+          <button type="button" class="btn btn-secondary" data-log-key="zygisk_json">zygisk.json</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <dialog id="log-dialog" class="modal" aria-labelledby="log-dialog-title">
+    <div class="modal-head">
+      <h2 id="log-dialog-title">Log Output</h2>
+      <button id="btn-close-dialog" type="button" class="btn btn-secondary">Close</button>
+    </div>
+    <pre id="log-dialog-content" class="code-box"></pre>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
