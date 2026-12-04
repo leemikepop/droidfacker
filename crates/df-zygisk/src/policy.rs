@@ -10,6 +10,10 @@ pub struct ZygiskPolicy {
     pub uname_release: Option<String>,
     pub spoof_supported_abis_jni: bool,
     pub abilist: Vec<String>,
+    #[serde(default)]
+    pub abilist64: Vec<String>,
+    #[serde(default)]
+    pub abilist32: Vec<String>,
     pub target_packages: Vec<String>,
 }
 
@@ -23,6 +27,12 @@ pub fn matches_target_package(process_name: &str, targets: &[String]) -> bool {
         }
     }
     false
+}
+
+/// Determines whether a process should present an ARM64 `uname().machine` based on
+/// its Zygote `instruction_set` (e.g. `"arm64"` for `armOnly` on an x86_64 AVD).
+pub fn is_arm_instruction_set(isa: Option<&str>) -> bool {
+    matches!(isa, Some("arm64" | "arm")) || cfg!(target_arch = "aarch64")
 }
 
 /// Copies a Rust `&str` safely into a fixed-size C `char[N]` buffer (such as `utsname.machine`)
@@ -53,6 +63,16 @@ mod tests {
         assert!(matches_target_package("io.leemikepop.droidtells.armonly", &targets));
         assert!(!matches_target_package("com.android.settings", &targets));
         assert!(matches_target_package("any.pkg", &["*".into()]));
+    }
+
+    #[test]
+    fn arm_instruction_set_detection() {
+        assert!(is_arm_instruction_set(Some("arm64")));
+        assert!(is_arm_instruction_set(Some("arm")));
+        if !cfg!(target_arch = "aarch64") {
+            assert!(!is_arm_instruction_set(Some("x86_64")));
+            assert!(!is_arm_instruction_set(None));
+        }
     }
 
     #[test]

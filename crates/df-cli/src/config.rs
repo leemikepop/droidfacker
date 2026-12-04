@@ -22,7 +22,7 @@ pub struct ZygiskSection {
     pub enabled: bool,
     #[serde(default = "default_true")]
     pub spoof_uname: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub spoof_supported_abis_jni: bool,
     #[serde(default)]
     pub target_packages: Vec<String>,
@@ -33,7 +33,7 @@ impl Default for ZygiskSection {
         Self {
             enabled: true,
             spoof_uname: true,
-            spoof_supported_abis_jni: false,
+            spoof_supported_abis_jni: true,
             target_packages: vec![
                 "io.leemikepop.droidtells".into(),
                 "io.leemikepop.droidtells.armonly".into(),
@@ -172,5 +172,7 @@ pub struct ZygiskRuntimePolicy {
     pub uname_release: Option<String>,
     pub spoof_supported_abis_jni: bool,
     pub abilist: Vec<String>,
+    pub abilist64: Vec<String>,
+    pub abilist32: Vec<String>,
     pub target_packages: Vec<String>,
 }

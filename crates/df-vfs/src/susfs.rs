@@ -1,9 +1,12 @@
+//! Native Rust SUSFS v2.3.0 supercall client (`reboot(2)` ABI, dual-ABI `aarch64` + `x86_64`).
+//!
+//! Wire protocol & struct layouts match `kernel/susfs/susfs_abi.h` and `susfs_supercall.c`
+//! (`BUILD_BUG_ON` assertions verified by unit tests below).
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-pub const KSUD_BIN: &str = "/data/adb/ksud";
 pub const SUSFS_SYS_MODULE: &str = "/sys/module/susfs_guard_lkm";
 pub const SUSFS_PROC_PATH: &str = "/proc/susfs_path";
 pub const TRANSLATOR_PATHS: &[&str] = &[
@@ -13,12 +16,86 @@ pub const TRANSLATOR_PATHS: &[&str] = &[
     "/system/lib/libhoudini.so",
 ];
 
+// Supercall constants and ABI structs from susfs_abi.h (used on Android and ABI layout tests).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod abi {
+    pub const KSU_INSTALL_MAGIC1: u64 = 0xDEAD_BEEF;
+    pub const SUSFS_MAGIC: u64 = 0xFAFA_FAFA;
+    pub const ERR_CMD_NOT_SUPPORTED: i32 = 126;
+
+    pub const CMD_SUSFS_ADD_SUS_PATH: u64 = 0x55550;
+    pub const CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS: u64 = 0x55561;
+    pub const CMD_SUSFS_SET_UNAME: u64 = 0x55590;
+    #[allow(dead_code)]
+    pub const CMD_SUSFS_ADD_OPEN_REDIRECT: u64 = 0x555c0;
+    pub const CMD_SUSFS_SHOW_VERSION: u64 = 0x555e1;
+    pub const CMD_SUSFS_SHOW_ENABLED_FEATURES: u64 = 0x555e2;
+    pub const CMD_SUSFS_SHOW_VARIANT: u64 = 0x555e3;
+    pub const CMD_SUSFS_ADD_SUS_MAP: u64 = 0x60020;
+
+    pub const SUSFS_MAX_LEN_PATHNAME: usize = 256;
+    pub const SUSFS_MAX_VERSION_BUFSIZE: usize = 16;
+    pub const SUSFS_MAX_VARIANT_BUFSIZE: usize = 16;
+    pub const SUSFS_ENABLED_FEATURES_SIZE: usize = 8192;
+    pub const NEW_UTS_LEN_PLUS_1: usize = 65;
+
+    #[repr(C)]
+    pub struct StSusfsVersion {
+        pub susfs_version: [u8; SUSFS_MAX_VERSION_BUFSIZE],
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    pub struct StSusfsVariant {
+        pub susfs_variant: [u8; SUSFS_MAX_VARIANT_BUFSIZE],
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    pub struct StSusfsEnabledFeatures {
+        pub enabled_features: [u8; SUSFS_ENABLED_FEATURES_SIZE],
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    pub struct StSusfsPath {
+        pub target_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    pub struct StSusfsUname {
+        pub release: [u8; NEW_UTS_LEN_PLUS_1],
+        pub version: [u8; NEW_UTS_LEN_PLUS_1],
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    pub struct StSusfsBool {
+        pub enabled: bool,
+        pub err: i32,
+    }
+
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub struct StSusfsOpenRedirect {
+        pub target_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
+        pub redirected_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
+        pub uid_scheme: i32,
+        pub err: i32,
+    }
+}
+
+#[allow(unused_imports)]
+use abi::*;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SusfsStatus {
     pub loaded: bool,
     pub version: Option<String>,
+    pub variant: Option<String>,
+    pub features: Vec<String>,
     pub proc_path_exists: bool,
-    pub ksud_available: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -37,35 +114,201 @@ pub struct SusfsReport {
     pub warnings: Vec<String>,
 }
 
-/// Detects whether `susfs_guard_lkm` (or built-in SUSFS) is active in the kernel.
-pub fn detect_susfs() -> SusfsStatus {
-    let sys_loaded = Path::new(SUSFS_SYS_MODULE).is_dir();
-    let proc_path_exists = Path::new(SUSFS_PROC_PATH).exists();
-    let ksud_available = Path::new(KSUD_BIN).is_file();
+#[allow(dead_code)]
+fn copy_cstr(dst: &mut [u8], s: &str) {
+    dst.fill(0);
+    if dst.is_empty() {
+        return;
+    }
+    let bytes = s.as_bytes();
+    let n = bytes.len().min(dst.len() - 1);
+    dst[..n].copy_from_slice(&bytes[..n]);
+}
 
-    let version = if ksud_available && (sys_loaded || proc_path_exists) {
-        Command::new(KSUD_BIN)
-            .args(["susfs", "version"])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .filter(|s| !s.is_empty())
-    } else {
-        None
+#[allow(dead_code)]
+fn read_cstr(src: &[u8]) -> String {
+    let n = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+    String::from_utf8_lossy(&src[..n]).into_owned()
+}
+
+#[cfg(target_os = "android")]
+unsafe fn susfs_supercall<T>(cmd: u64, payload: &mut T) {
+    libc::syscall(
+        libc::SYS_reboot,
+        KSU_INSTALL_MAGIC1,
+        SUSFS_MAGIC,
+        cmd,
+        payload as *mut T,
+    );
+}
+
+#[cfg(target_os = "android")]
+fn query_version() -> Option<String> {
+    let mut p = StSusfsVersion {
+        susfs_version: [0; SUSFS_MAX_VERSION_BUFSIZE],
+        err: ERR_CMD_NOT_SUPPORTED,
     };
+    // SAFETY: valid #[repr(C)] struct matching susfs_abi.h (sizeof 20, err @ 16).
+    unsafe { susfs_supercall(CMD_SUSFS_SHOW_VERSION, &mut p) };
+    if p.err == 0 {
+        let v = read_cstr(&p.susfs_version);
+        if !v.is_empty() {
+            return Some(v);
+        }
+    }
+    None
+}
 
-    SusfsStatus {
-        loaded: sys_loaded || proc_path_exists || version.is_some(),
-        version,
-        proc_path_exists,
-        ksud_available,
+#[cfg(target_os = "android")]
+fn query_variant() -> Option<String> {
+    let mut p = StSusfsVariant {
+        susfs_variant: [0; SUSFS_MAX_VARIANT_BUFSIZE],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    unsafe { susfs_supercall(CMD_SUSFS_SHOW_VARIANT, &mut p) };
+    if p.err == 0 {
+        let v = read_cstr(&p.susfs_variant);
+        if !v.is_empty() {
+            return Some(v);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "android")]
+fn query_features() -> Vec<String> {
+    let mut p = StSusfsEnabledFeatures {
+        enabled_features: [0; SUSFS_ENABLED_FEATURES_SIZE],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    unsafe { susfs_supercall(CMD_SUSFS_SHOW_ENABLED_FEATURES, &mut p) };
+    if p.err == 0 {
+        return read_cstr(&p.enabled_features)
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    Vec::new()
+}
+
+#[cfg(not(target_os = "android"))]
+fn query_version() -> Option<String> {
+    None
+}
+#[cfg(not(target_os = "android"))]
+fn query_variant() -> Option<String> {
+    None
+}
+#[cfg(not(target_os = "android"))]
+fn query_features() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_set_uname(release: &str, version: &str) -> Result<(), i32> {
+    let mut p = StSusfsUname {
+        release: [0; NEW_UTS_LEN_PLUS_1],
+        version: [0; NEW_UTS_LEN_PLUS_1],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.release, release);
+    copy_cstr(&mut p.version, version);
+    unsafe { susfs_supercall(CMD_SUSFS_SET_UNAME, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
     }
 }
 
-/// Applies SUSFS hiding and `uname` rules through `/data/adb/ksud susfs` (with procfs fallback
-/// for path hiding). Never fails hard if SUSFS is absent or a sub-feature is unsupported on
-/// older kernels (e.g. A13/A14 without IBT).
+#[cfg(not(target_os = "android"))]
+pub fn susfs_set_uname(_release: &str, _version: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_hide_mounts(enabled: bool) -> Result<(), i32> {
+    let mut p = StSusfsBool {
+        enabled,
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    unsafe { susfs_supercall(CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_hide_mounts(_enabled: bool) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_add_sus_map(pathname: &str) -> Result<(), i32> {
+    let mut p = StSusfsPath {
+        target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.target_pathname, pathname);
+    unsafe { susfs_supercall(CMD_SUSFS_ADD_SUS_MAP, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_add_sus_map(_pathname: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_add_sus_path(pathname: &str) -> Result<(), i32> {
+    let mut p = StSusfsPath {
+        target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.target_pathname, pathname);
+    unsafe { susfs_supercall(CMD_SUSFS_ADD_SUS_PATH, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_add_sus_path(_pathname: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+/// Detects whether `susfs_guard_lkm` (or built-in SUSFS) is active in the kernel via native supercalls.
+pub fn detect_susfs() -> SusfsStatus {
+    let sys_loaded = Path::new(SUSFS_SYS_MODULE).is_dir();
+    let proc_path_exists = Path::new(SUSFS_PROC_PATH).exists();
+    let version = query_version();
+    let variant = if version.is_some() { query_variant() } else { None };
+    let features = if version.is_some() {
+        query_features()
+    } else {
+        Vec::new()
+    };
+
+    SusfsStatus {
+        loaded: version.is_some() || sys_loaded || proc_path_exists,
+        version,
+        variant,
+        features,
+        proc_path_exists,
+    }
+}
+
+/// Applies SUSFS hiding and `uname` rules directly through kernel supercalls (`reboot(2)` ABI).
 pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
     let status = detect_susfs();
     let mut report = SusfsReport {
@@ -81,27 +324,27 @@ pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
         return report;
     }
 
-    // 1. uname release spoofing
+    // 1. Spoof uname release (keep version as "default" to preserve stock version timestamp string)
     if let Some(ref release) = cfg.uname_release {
-        if run_ksud_susfs(&["set_uname", release, "default"]) {
-            report
+        match susfs_set_uname(release, "default") {
+            Ok(()) => report
                 .applied_actions
-                .push(format!("set_uname({release})"));
-        } else {
-            report
+                .push(format!("set_uname({release}, default)")),
+            Err(code) => report
                 .warnings
-                .push(format!("ksud susfs set_uname failed for '{release}'"));
+                .push(format!("CMD_SUSFS_SET_UNAME failed for '{release}' (err={code})")),
         }
     }
 
-    // 2. Hide bind-mounts (e.g. /system/build.prop)
-    for mnt in &cfg.hide_mounts {
-        if run_ksud_susfs(&["add_sus_mount", mnt]) {
-            report.applied_actions.push(format!("add_sus_mount({mnt})"));
-        } else {
-            report
-                .warnings
-                .push(format!("ksud susfs add_sus_mount failed for '{mnt}'"));
+    // 2. Enable mount hiding for non-su processes whenever bind-mounts are active
+    if !cfg.hide_mounts.is_empty() {
+        match susfs_hide_mounts(true) {
+            Ok(()) => report
+                .applied_actions
+                .push("hide_sus_mnts_for_non_su_procs(true)".into()),
+            Err(code) => report.warnings.push(format!(
+                "CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS failed (err={code})"
+            )),
         }
     }
 
@@ -115,38 +358,35 @@ pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
         }
     }
     for mpath in maps_to_hide {
-        if run_ksud_susfs(&["add_sus_map", &mpath]) {
-            report.applied_actions.push(format!("add_sus_map({mpath})"));
-        } else {
-            report.warnings.push(format!(
-                "ksud susfs add_sus_map unavailable or failed for '{mpath}'"
-            ));
+        match susfs_add_sus_map(&mpath) {
+            Ok(()) => report
+                .applied_actions
+                .push(format!("add_sus_map({mpath})")),
+            Err(code) => report
+                .warnings
+                .push(format!("CMD_SUSFS_ADD_SUS_MAP failed for '{mpath}' (err={code})")),
         }
     }
 
     // 4. Extra hidden paths
     for p in &cfg.extra_sus_paths {
-        if run_ksud_susfs(&["add_sus_path", p]) || write_proc_susfs_path(p) {
-            report.applied_actions.push(format!("add_sus_path({p})"));
-        } else {
-            report
-                .warnings
-                .push(format!("failed to hide path '{p}' via SUSFS"));
+        match susfs_add_sus_path(p) {
+            Ok(()) => report.applied_actions.push(format!("add_sus_path({p})")),
+            Err(code) => {
+                if write_proc_susfs_path(p) {
+                    report
+                        .applied_actions
+                        .push(format!("proc_susfs_path({p})"));
+                } else {
+                    report
+                        .warnings
+                        .push(format!("CMD_SUSFS_ADD_SUS_PATH failed for '{p}' (err={code})"));
+                }
+            }
         }
     }
 
     report
-}
-
-fn run_ksud_susfs(args: &[&str]) -> bool {
-    if !Path::new(KSUD_BIN).is_file() {
-        return false;
-    }
-    Command::new(KSUD_BIN)
-        .arg("susfs")
-        .args(args)
-        .output()
-        .is_ok_and(|o| o.status.success())
 }
 
 fn write_proc_susfs_path(path: &str) -> bool {
@@ -154,4 +394,35 @@ fn write_proc_susfs_path(path: &str) -> bool {
         return false;
     }
     fs::write(SUSFS_PROC_PATH, format!("{path}\n")).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::{offset_of, size_of};
+
+    /// Mirrors `BUILD_BUG_ON` layout assertions from `kernel/susfs/susfs_supercall.c`.
+    #[test]
+    fn susfs_abi_struct_layouts_match_kernel_contract() {
+        assert_eq!(size_of::<StSusfsPath>(), 260);
+        assert_eq!(offset_of!(StSusfsPath, err), 256);
+
+        assert_eq!(size_of::<StSusfsUname>(), 136);
+        assert_eq!(offset_of!(StSusfsUname, err), 132);
+
+        assert_eq!(size_of::<StSusfsBool>(), 8);
+        assert_eq!(offset_of!(StSusfsBool, err), 4);
+
+        assert_eq!(size_of::<StSusfsOpenRedirect>(), 520);
+        assert_eq!(offset_of!(StSusfsOpenRedirect, err), 516);
+
+        assert_eq!(size_of::<StSusfsVersion>(), 20);
+        assert_eq!(offset_of!(StSusfsVersion, err), 16);
+
+        assert_eq!(size_of::<StSusfsVariant>(), 20);
+        assert_eq!(offset_of!(StSusfsVariant, err), 16);
+
+        assert_eq!(size_of::<StSusfsEnabledFeatures>(), 8196);
+        assert_eq!(offset_of!(StSusfsEnabledFeatures, err), 8192);
+    }
 }

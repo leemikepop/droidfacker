@@ -57,9 +57,12 @@ never have to re-probe from scratch.
   - SUSFS interfaces when `susfs_guard_lkm_avd` is loaded:
     - Detection: `[ -d /sys/module/susfs_guard_lkm ] || [ -e /proc/susfs_path ]`.
     - Status CLI: `/data/adb/ksud susfs version` and `/data/adb/ksud susfs support`.
-    - Rule interfaces: SUSFS supercalls (as used by `ksu_susfs`) and procfs files (e.g. `/proc/susfs_path`).
-    - Note: Upstream arm64 `ksu_susfs` binaries do **not** run on x86_64; `droidfacker` must talk to SUSFS
-      natively (via `ksud susfs` / procfs / supercall ioctl from Rust compiled for both arm64 and x86_64).
+    - Rule interfaces: SUSFS v2.3.0 kernel supercall via `syscall(SYS_reboot, 0xDEADBEEF, 0xFAFAFAFA, cmd_id, &payload)`
+      (`CMD_SUSFS_SET_UNAME = 0x55590`, `CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS = 0x55561`,
+      `CMD_SUSFS_ADD_SUS_MAP = 0x60020`, `CMD_SUSFS_ADD_SUS_PATH = 0x55550`, `CMD_SUSFS_OPEN_REDIRECT = 0x555c0`,
+      `CMD_SUSFS_SHOW_VERSION = 0x555e1`, `CMD_SUSFS_SHOW_ENABLED_FEATURES = 0x555e2`, `CMD_SUSFS_SHOW_VARIANT = 0x555e3`),
+      implemented natively in `crates/df-vfs/src/susfs.rs` for both `arm64-v8a` and `x86_64`.
+      Note: `/data/adb/ksud susfs` only exposes `version`/`variant`/`support`/`unload`, not rule-setting subcommands.
   - 16 KB page-size images (`google_apis_playstore_ps16k` on API 35, 36.0, 37.1, 37.2):
     - KernelSU-Next manager's `libksud.so` is 4 KB aligned; `avd-ksu.py ksud` installs a 16 KB aligned
       `/data/adb/ksud`, and module installation uses `/data/adb/ksud module install <zip>` from shell.

@@ -260,6 +260,8 @@ fn run(cli: Cli) -> Result<(), String> {
                     uname_release: prof.kernel.as_ref().map(|k| k.uname_release.clone()),
                     spoof_supported_abis_jni: cfg.zygisk.spoof_supported_abis_jni,
                     abilist: prof.abi.abilist.clone(),
+                    abilist64: prof.abi.abilist64.clone(),
+                    abilist32: prof.abi.abilist32.clone(),
                     target_packages: cfg.zygisk.target_packages.clone(),
                 };
                 let zpath = runtime_dir.join("zygisk.json");
