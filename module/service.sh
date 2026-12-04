@@ -25,6 +25,8 @@ while [ "$(getprop sys.boot_completed)" != "1" ] && [ "$i" -lt 60 ]; do
   i=$((i + 1))
 done
 
-mkdir -p "$RUNTIME_DIR"
-"$BIN" apply-late --config "$DATA_DIR/config.toml" --json >"$RUNTIME_DIR/service.log" 2>&1
+/system/bin/mkdir -p "$RUNTIME_DIR"
+LOG="$MODDIR/service.log"
+"$BIN" apply-late --config "$DATA_DIR/config.toml" --json >"$LOG" 2>&1
+/system/bin/cp -f "$LOG" "$RUNTIME_DIR/service.log" 2>/dev/null
 exit 0

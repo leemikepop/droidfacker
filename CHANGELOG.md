@@ -4,6 +4,39 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-04
 
+### Live API 36.0 AVD verification & AOSP `property_info` / SUSFS script fixes
+
+- **What:** Fixed two real-world issues discovered on the first live throwaway API 36.0 `kernelsu-next-susfs`
+  AVD run and recorded the empirical Phase 1 results (branch `fix/phase1-avd-findings`):
+  - `crates/df-prop/src/property_info.rs`: Fixed `PropertyInfoDb` to match AOSP `property_info_parser.{h,cpp}`
+    verbatim (`prefix_entries` and `exact_match_entries` are `uint32_t[]` arrays of offsets to `PropertyEntry`,
+    not inline structs, and `check_prefix_match` runs at every node along the trie walk).
+  - `module/{customize,post-fs-data,service}.sh`: Switched from BusyBox `mkdir`/`cp` to Android Toybox
+    `/system/bin/mkdir -p` and `/system/bin/cp` (BusyBox `mkdir -p` fails with `EINVAL` on `/` when
+    `susfs_guard_lkm` is loaded), added self-healing config/profile init, and logged directly to
+    `$MODDIR/{post-fs-data,service}.log`.
+  - Recorded host/AVD quirks in `docs/notes/environment.md` and full before/after `droidtells` + ADT
+    measurements in `docs/notes/avd-phase1-results.md`.
+- **Why:** Ensure `df-prop` routing and module boot scripts work reliably on real Android 16 AVDs with
+  KernelSU-Next + SUSFS v2.3.0.
+- **Where:** `crates/df-prop/src/property_info.rs`, `module/customize.sh`, `module/post-fs-data.sh`,
+  `module/service.sh`, `docs/notes/environment.md`, `docs/notes/avd-phase1-results.md`, `CHANGELOG.md`.
+  Branch `fix/phase1-avd-findings`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 19/19 passed.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned.
+  - Throwaway API 36.0 `kernelsu-next-susfs` AVD live boot test (AVD deleted after run, 0 leftover
+    emulator/qemu processes):
+    - `apply-boot` set 70 props across 8 areas + synced & RO bind-mounted `/system/build.prop` (12 keys).
+    - `apply-late` (`hybrid`) set 11 props + deleted 3 native-bridge props; `armOnly` still ran cleanly.
+    - `droidfackerd audit` → **353 / 353 property areas clean, 0 failed**.
+    - `droidtells` M1: `native_bridge_props` eliminated; ADT offline dropped from `review (4.0)` to
+      `low_risk (2.0)`.
+- **Follow-ups:** Implement native Rust SUSFS v2.3.0 supercalls in `df-vfs/src/susfs.rs` (`set_uname`,
+  `add_sus_mount`, `add_sus_map`), resolve `Build.SUPPORTED_ABIS` caching for `mixed_arm_x86_abis`, and
+  verify `df-zygisk` with a Zygisk loader on API 36.0 AVD.
+
 ### Phase 1: Rust Cargo workspace, pristine prop engine, VFS/SUSFS, Zygisk v4, and module packager
 
 - **What:** Implemented the complete Phase 1 on-device KernelSU/Magisk module workspace on branch
