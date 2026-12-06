@@ -4,6 +4,52 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-06
 
+### Duck Detector red-team fixes: `Build.CPU_ABI*` global user-app sync, QEMU prop cleanup, HAL `sus_map`, and `/dev/.df_proc` `build.prop` staging
+
+- **What:** Fixed four real-world detection findings surfaced by running Duck Detector (API 35 x86_64 AVD)
+  before/after enabling `droidfacker` (branch `fix/duck-detector-findings`):
+  - `crates/df-zygisk/src/zygisk_abi.rs`:
+    - Added AOSP-exact JNI alignment for deprecated `Build.CPU_ABI` and `Build.CPU_ABI2` alongside
+      `Build.SUPPORTED_ABIS*` (`abilist64[0]` / `abilist64[1]` or `""` on 64-bit VMs).
+    - Enabled one-shot JNI ABI alignment for all user apps (`uid >= 10000`) in `hybrid` mode while still
+      immediately calling `OPTION_DLCLOSE_MODULE_LIBRARY` for non-targeted packages (zero resident hooks,
+      zero `ro.product.cpu.abilist* <> Build.*` mismatches even for apps outside `target_packages`).
+  - `crates/df-profile/src/{validate,lib}.rs` & `crates/df-cli/src/main.rs`:
+    - Added `ro.boot.hardware` override in `expand_boot_props`.
+    - Added `expand_late_emu_cleanup_props` run during `apply-late` (after `sys.boot_completed=1`) to delete
+      `ro.boot.qemu`, `ro.boot.qemu.avd_name`, and `ro.kernel.qemu` while preserving emulator GPU transport
+      props (`ro.boot.qemu.gltransport*`, `ro.kernel.qemu.gles`).
+  - `crates/df-vfs/src/susfs.rs`: Expanded `hide_translator_maps` to also hide mapped emulator vendor HAL
+    libraries (`*ranchu*.so`, `*goldfish*.so`, `libEGL_emulation.so`, `libGLESv*_emulation.so`,
+    `libOpenglSystemCommon.so`, `libvulkan_enc.so`) via `CMD_SUSFS_ADD_SUS_MAP`.
+  - `crates/df-cli/src/main.rs` & `crates/df-vfs/src/build_prop.rs`: Moved staged `system.build.prop` from
+    `/data/adb/droidfacker/runtime/system.build.prop` to `/dev/.df_proc/system.build.prop` (`tmpfs`, `0755`
+    dir / `0644` file, `u:object_r:system_file:s0`) so mount tables and Bionic `mntent` TLS never carry a
+    `/data/adb/` root token.
+- **Why:** Eliminate the `Mount` `/data/adb/` bind-mount signal, the 5 `Build.*` ABI consistency mismatches
+  for non-targeted apps, the remaining 8 `ro.boot.hardware`/`qemu` virtualization signals, and mapped
+  `ranchu`/`goldfish` vendor HAL library detections.
+- **Where:** `crates/df-zygisk/src/zygisk_abi.rs`, `crates/df-profile/src/{lib,validate}.rs`,
+  `crates/df-vfs/src/{susfs,build_prop}.rs`, `crates/df-cli/src/main.rs`, `CHANGELOG.md`.
+  Branch `fix/duck-detector-findings`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 32/32 passed.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    rebuilt `dist/droidfacker-v0.1.0.zip`.
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs` + `Zygisk-Next 1.5.3` + `droidfacker-v0.1.0.zip`,
+    deleted cleanly after run):
+    - `ro.boot.hardware = panther`, `ro.boot.qemu = ""`, `ro.boot.qemu.avd_name = ""`, `ro.kernel.qemu = ""`.
+    - `post-fs-data.log`: `build_prop_sync.staged_path = "/dev/.df_proc/system.build.prop"`, `bind_mounted = true`.
+    - `service.log`: `warnings: []`, all 10 SUSFS `add_sus_map` rules (`libndk_translation.so`, `vulkan.ranchu.so`,
+      `mapper.ranchu.so`, `libEGL_emulation.so`, `libGLESv*_emulation.so`, `libOpenglSystemCommon.so`, etc.)
+      succeeded with `err=0`.
+    - `droidfackerd audit --summary` → **353 / 353 clean, 0 failed**.
+    - `droidtells` `universal` & `armOnly` (Reference policy v2): **`virtual: likely_real 0.0 / 4.0`**,
+      **`identity: consistent 0.0 / 4.0`**, **`ADT offline: 0 low_risk`**.
+- **Follow-ups:** Re-test against Duck Detector on API 35 AVD (with `com.eltavine.duckdetector` added to
+  WebUI Target Packages for GPU/sensor coverage) to verify remaining signal reduction.
+
 ### User-first README quick-start overhaul & `Hide My Emulator` reference notes
 
 - **What:** Recorded the architectural comparison with `net.wowsoftware.hidemyemulator` (Hide My Emulator +

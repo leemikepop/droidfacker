@@ -115,6 +115,7 @@ struct ModuleState {
     env: JniEnv,
     active_policy: Option<ZygiskPolicy>,
     is_arm_guest: bool,
+    is_target_package: bool,
 }
 
 struct ActiveRuntime {
@@ -165,6 +166,7 @@ pub unsafe extern "C" fn zygisk_module_entry(api_raw: *mut c_void, env_raw: *mut
         env,
         active_policy: None,
         is_arm_guest: false,
+        is_target_package: false,
     });
     let state_ptr = Box::into_raw(state).cast::<c_void>();
     let abi = Box::new(ModuleAbi {
@@ -220,9 +222,29 @@ unsafe extern "C" fn pre_app_specialize(impl_ptr: *mut c_void, args: *mut AppSpe
         None
     };
 
+    let uid = if !(*args).uid.is_null() {
+        *(*args).uid
+    } else {
+        0
+    };
+
     match fetch_policy_from_companion(state.api) {
         Some(p) if p.enabled && matches_target_package(&process_name, &p.target_packages) => {
             state.is_arm_guest = is_arm_instruction_set(isa.as_deref());
+            state.is_target_package = true;
+            state.active_policy = Some(p);
+        }
+        Some(p)
+            if p.enabled
+                && uid >= 10000
+                && p.spoof_supported_abis_jni
+                && !p.abilist.is_empty() =>
+        {
+            // One-shot JNI ABI alignment for non-targeted user apps so Java Build.SUPPORTED_ABIS*
+            // and Build.CPU_ABI* agree with global ro.product.cpu.abilist* in hybrid mode; the
+            // library immediately unloads via dlclose in post_app_specialize with zero resident hooks.
+            state.is_arm_guest = false;
+            state.is_target_package = false;
             state.active_policy = Some(p);
         }
         _ => {
@@ -240,9 +262,14 @@ unsafe extern "C" fn post_app_specialize(
         return;
     };
 
-    // 1. Align Java Build.SUPPORTED_ABIS* with ro.product.cpu.abilist (hybrid mode on x86_64)
+    // 1. Align Java Build.SUPPORTED_ABIS* and Build.CPU_ABI* with ro.product.cpu.abilist*
     if policy.spoof_supported_abis_jni && !policy.abilist.is_empty() {
         spoof_build_supported_abis(state.env, &policy);
+    }
+
+    if !state.is_target_package {
+        set_dlclose(state.api);
+        return;
     }
 
     let need_uname = policy.spoof_uname && state.is_arm_guest;
@@ -713,6 +740,7 @@ unsafe fn spoof_build_supported_abis(env: JniEnv, policy: &ZygiskPolicy) {
     let cls_build_name = CString::new("android/os/Build").unwrap();
     let cls_str_name = CString::new("java/lang/String").unwrap();
     let sig_str_arr = CString::new("[Ljava/lang/String;").unwrap();
+    let sig_str = CString::new("Ljava/lang/String;").unwrap();
 
     let build_cls = find_class(env, cls_build_name.as_ptr());
     if build_cls.is_null() || jni_clear_if_exception(env) {
@@ -754,6 +782,29 @@ unsafe fn spoof_build_supported_abis(env: JniEnv, policy: &ZygiskPolicy) {
         set_static_obj(env, build_cls, fid, arr);
         let _ = jni_clear_if_exception(env);
         delete_local_ref(env, arr);
+    }
+
+    // Align deprecated Build.CPU_ABI and Build.CPU_ABI2 matching AOSP Build.java:
+    // on 64-bit VMs these come from SUPPORTED_64_BIT_ABIS[0] and SUPPORTED_64_BIT_ABIS[1] (or "").
+    let vm_abis = if !policy.abilist64.is_empty() {
+        &policy.abilist64
+    } else {
+        &policy.abilist
+    };
+    let cpu_abi = vm_abis.first().map(String::as_str).unwrap_or("");
+    let cpu_abi2 = vm_abis.get(1).map(String::as_str).unwrap_or("");
+    for (field_name, value) in [("CPU_ABI", cpu_abi), ("CPU_ABI2", cpu_abi2)] {
+        if let (Ok(c_field), Ok(c_val)) = (CString::new(field_name), CString::new(value)) {
+            let fid = get_static_field(env, build_cls, c_field.as_ptr(), sig_str.as_ptr());
+            if !fid.is_null() && !jni_clear_if_exception(env) {
+                let jstr = new_string_utf(env, c_val.as_ptr());
+                if !jstr.is_null() && !jni_clear_if_exception(env) {
+                    set_static_obj(env, build_cls, fid, jstr);
+                    let _ = jni_clear_if_exception(env);
+                    delete_local_ref(env, jstr);
+                }
+            }
+        }
     }
 
     delete_local_ref(env, str_cls);

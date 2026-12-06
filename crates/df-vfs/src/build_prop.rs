@@ -119,6 +119,26 @@ pub fn sync_and_bind_mount_system_build_prop(
         use std::os::unix::fs::PermissionsExt;
 
         let _ = fs::set_permissions(staged_path, fs::Permissions::from_mode(0o644));
+        if let Some(parent) = staged_path.parent() {
+            if parent.starts_with("/dev") {
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o755));
+                if let (Ok(c_dir), Ok(c_attr), Ok(c_ctx)) = (
+                    CString::new(parent.as_os_str().as_bytes()),
+                    CString::new("security.selinux"),
+                    CString::new("u:object_r:system_file:s0"),
+                ) {
+                    unsafe {
+                        libc::lsetxattr(
+                            c_dir.as_ptr(),
+                            c_attr.as_ptr(),
+                            c_ctx.as_ptr().cast(),
+                            c_ctx.as_bytes_with_nul().len(),
+                            0,
+                        );
+                    }
+                }
+            }
+        }
 
         if let (Ok(c_staged), Ok(c_attr), Ok(c_ctx)) = (
             CString::new(staged_path.as_os_str().as_bytes()),

@@ -3,8 +3,8 @@ mod config;
 use clap::{Parser, Subcommand};
 use config::{AbiMode, RuntimeConfig, ZygiskRuntimePolicy, DEFAULT_CONFIG_PATH};
 use df_profile::{
-    expand_boot_props, expand_late_abi_props, expand_system_build_prop_overrides, validate_profile,
-    Profile,
+    expand_boot_props, expand_late_abi_props, expand_late_emu_cleanup_props,
+    expand_system_build_prop_overrides, validate_profile, Profile,
 };
 use df_prop::store::DEFAULT_PROPS_DIR;
 use df_prop::PropStore;
@@ -326,12 +326,15 @@ fn run(cli: Cli) -> Result<(), String> {
                 let _ = fs::create_dir_all(&runtime_dir);
             }
 
-            // Sync /system/build.prop
+            // Sync /system/build.prop — stage under /dev/.df_proc (tmpfs, zero /data/adb/ token
+            // in mountinfo or Bionic mntent TLS) instead of /data/adb/droidfacker/runtime/.
             let mut hide_mounts = Vec::new();
             let build_prop_sync = if cfg.sync_system_build_prop && !dry_run {
                 let src = Path::new(SYSTEM_BUILD_PROP);
                 if src.is_file() {
-                    let staged = runtime_dir.join("system.build.prop");
+                    let stage_dir = PathBuf::from(DEFAULT_PROC_STAGE_DIR);
+                    let _ = fs::create_dir_all(&stage_dir);
+                    let staged = stage_dir.join("system.build.prop");
                     let overrides = expand_system_build_prop_overrides(&prof);
                     match sync_and_bind_mount_system_build_prop(src, &staged, &overrides, true) {
                         Ok(res) => {
@@ -429,11 +432,20 @@ fn run(cli: Cli) -> Result<(), String> {
             let prof = Profile::from_file(&prof_path).map_err(|e| e.to_string())?;
 
             let effective_abi = cfg.effective_abi_mode();
-            let prop_summary = if effective_abi == AbiMode::Hybrid && !dry_run {
-                let late_abi = expand_late_abi_props(&prof);
+            let prop_summary = if !dry_run {
+                let mut late_set = BTreeMap::new();
+                let mut late_del = Vec::new();
+                if effective_abi == AbiMode::Hybrid {
+                    let late_abi = expand_late_abi_props(&prof);
+                    late_set.extend(late_abi.set);
+                    late_del.extend(late_abi.delete);
+                }
+                let emu_clean = expand_late_emu_cleanup_props(&prof);
+                late_set.extend(emu_clean.set);
+                late_del.extend(emu_clean.delete);
                 Some(
                     store
-                        .apply_batch(&late_abi.set, &late_abi.delete)
+                        .apply_batch(&late_set, &late_del)
                         .map_err(|e| e.to_string())?,
                 )
             } else {
