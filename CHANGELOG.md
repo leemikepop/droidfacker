@@ -2,6 +2,32 @@
 
 Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every-change-and-measured-fact)). Newest first.
 
+## 2026-12-06
+
+### User-first README quick-start overhaul & `Hide My Emulator` reference notes
+
+- **What:** Recorded the architectural comparison with `net.wowsoftware.hidemyemulator` (Hide My Emulator +
+  Proteus) and reworked `README.md` for first-time end users (branch `docs/readme-ux-and-hme-notes`):
+  - `docs/notes/reference-projects.md`: Added Section 5 documenting `net.wowsoftware.hidemyemulator` (paid/closed
+    LSPosed + Proteus model, why live A/B benchmarking isn't automated, architectural trade-offs vs `droidfacker`,
+    and future feature candidates such as `Goldfish*` sensor name sanitization, `InputDevice`, `CameraManager`,
+    baseband/radio presets, and expanding the profile library).
+  - `README.md`: Reorganized around a 5-minute end-user Quick Start (modular Core/SUSFS/Zygisk stack table,
+    bundled API 35/36/37 profiles, download/flash/cold-restart steps, WebUI setup, explicit `target_packages`
+    guidance for testing custom apps, copy-pasteable `adb shell` verification with real on-device `droidfackerd`
+    binary paths, troubleshooting, and clean uninstall instructions).
+- **Why:** Make it effortless for non-developer users to install, configure, and verify `droidfacker` on an AVD
+  without hitting missing-`$PATH` CLI errors, unconfigured `target_packages`, or Android Emulator `adb reboot`
+  hangs, while preserving our competitor/reference research for future agents.
+- **Where:** `docs/notes/reference-projects.md`, `README.md`, `CHANGELOG.md`. Branch
+  `docs/readme-ux-and-hme-notes`.
+- **Verified:**
+  - Verified all documented CLI paths, subcommands, bundled profile IDs, and WebUI tabs against current code
+    (`crates/df-cli/src/main.rs`, `module/config.toml`, `module/webroot/`).
+  - Public-repo hygiene check (no local paths, serials, or personal identifiers).
+- **Follow-ups:** Optionally publish a `v0.1.0` GitHub Release with `droidfacker-v0.1.0.zip` attached so users
+  can download the prebuilt module zip directly without needing GitHub Actions artifact access.
+
 ## 2026-12-04
 
 ### Phase 3: Zero-dependency KernelSU / Magisk WebUI & `droidfackerd` JSON management contracts
