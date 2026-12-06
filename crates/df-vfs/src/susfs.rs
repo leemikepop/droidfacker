@@ -8,8 +8,17 @@ use std::fs;
 use std::path::Path;
 
 pub const SUSFS_SYS_MODULE: &str = "/sys/module/susfs_guard_lkm";
+pub const SUSFS_AVD_MODULE_PROP: &str = "/data/adb/modules/susfs_guard_lkm_avd/module.prop";
+pub const SUSFS_AVD_BOOT_D_DIR: &str = "/data/adb/susfs_guard_lkm_avd/boot.d";
 pub const SUSFS_PROC_PATH: &str = "/proc/susfs_path";
+pub const SUSFS_PROC_MAP: &str = "/proc/susfs_map";
+pub const SUSFS_PROC_KSTAT: &str = "/proc/susfs_kstat";
 pub const SUSFS_PROC_OPEN_REDIRECT: &str = "/proc/susfs_open_redirect";
+pub const SUSFS_PROC_ENABLE_LOG: &str = "/proc/susfs_enable_log";
+pub const SUSFS_PROC_AVC_SPOOF: &str = "/proc/susfs_avc_spoof";
+pub const SUSFS_PROC_HIDE_MOUNTS: &str = "/proc/susfs_hide_mounts";
+pub const SUSFS_PROC_HIDE_MODULES: &str = "/proc/susfs_hide_modules";
+pub const SUSFS_SYS_MOUNT_STAT: &str = "/sys/module/susfs_guard_lkm/parameters/mount_stat";
 
 /// `enum UID_SCHEME` values from `kernel/susfs/susfs_abi.h` (lines 67-73).
 pub const UID_NON_APP_PROC: i32 = 0;
@@ -51,19 +60,38 @@ mod abi {
     pub const ERR_CMD_NOT_SUPPORTED: i32 = 126;
 
     pub const CMD_SUSFS_ADD_SUS_PATH: u64 = 0x55550;
+    pub const CMD_SUSFS_ADD_SUS_PATH_LOOP: u64 = 0x55553;
     pub const CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS: u64 = 0x55561;
+    pub const CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY: u64 = 0x55572;
     pub const CMD_SUSFS_SET_UNAME: u64 = 0x55590;
+    pub const CMD_SUSFS_ENABLE_LOG: u64 = 0x555a0;
+    pub const CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG: u64 = 0x555b0;
     #[allow(dead_code)]
     pub const CMD_SUSFS_ADD_OPEN_REDIRECT: u64 = 0x555c0;
     pub const CMD_SUSFS_SHOW_VERSION: u64 = 0x555e1;
     pub const CMD_SUSFS_SHOW_ENABLED_FEATURES: u64 = 0x555e2;
     pub const CMD_SUSFS_SHOW_VARIANT: u64 = 0x555e3;
+    pub const CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING: u64 = 0x60010;
     pub const CMD_SUSFS_ADD_SUS_MAP: u64 = 0x60020;
+
+    pub const KSTAT_SPOOF_INO: i32 = 1 << 0;
+    pub const KSTAT_SPOOF_DEV: i32 = 1 << 1;
+    pub const KSTAT_SPOOF_NLINK: i32 = 1 << 2;
+    pub const KSTAT_SPOOF_SIZE: i32 = 1 << 3;
+    pub const KSTAT_SPOOF_ATIME_TV_SEC: i32 = 1 << 4;
+    pub const KSTAT_SPOOF_ATIME_TV_NSEC: i32 = 1 << 5;
+    pub const KSTAT_SPOOF_MTIME_TV_SEC: i32 = 1 << 6;
+    pub const KSTAT_SPOOF_MTIME_TV_NSEC: i32 = 1 << 7;
+    pub const KSTAT_SPOOF_CTIME_TV_SEC: i32 = 1 << 8;
+    pub const KSTAT_SPOOF_CTIME_TV_NSEC: i32 = 1 << 9;
+    pub const KSTAT_SPOOF_BLOCKS: i32 = 1 << 10;
+    pub const KSTAT_SPOOF_BLKSIZE: i32 = 1 << 11;
 
     pub const SUSFS_MAX_LEN_PATHNAME: usize = 256;
     pub const SUSFS_MAX_VERSION_BUFSIZE: usize = 16;
     pub const SUSFS_MAX_VARIANT_BUFSIZE: usize = 16;
     pub const SUSFS_ENABLED_FEATURES_SIZE: usize = 8192;
+    pub const SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE: usize = 8192;
     pub const NEW_UTS_LEN_PLUS_1: usize = 65;
 
     #[repr(C)]
@@ -111,10 +139,57 @@ mod abi {
         pub uid_scheme: i32,
         pub err: i32,
     }
+
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub struct StSusfsBootconfig {
+        pub fake_cmdline_or_bootconfig: [u8; SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE],
+        pub err: i32,
+    }
+
+    /// LP64 (`aarch64` + `x86_64`) ABI layout for `struct st_susfs_sus_kstat`.
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub struct StSusfsKstat {
+        pub is_statically: bool,
+        pub target_ino: u64,
+        pub target_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
+        pub spoofed_ino: u64,
+        pub spoofed_dev: u64,
+        pub spoofed_nlink: u32,
+        pub spoofed_size: i64,
+        pub spoofed_atime_tv_sec: i64,
+        pub spoofed_atime_tv_nsec: u64,
+        pub spoofed_mtime_tv_sec: i64,
+        pub spoofed_mtime_tv_nsec: u64,
+        pub spoofed_ctime_tv_sec: i64,
+        pub spoofed_ctime_tv_nsec: u64,
+        pub spoofed_blocks: i64,
+        pub spoofed_blksize: i64,
+        pub flags: i32,
+        pub err: i32,
+    }
 }
 
 #[allow(unused_imports)]
 use abi::*;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KstatStaticSpec {
+    pub path: String,
+    pub ino: Option<u64>,
+    pub dev: Option<u64>,
+    pub nlink: Option<u32>,
+    pub size: Option<i64>,
+    pub atime: Option<i64>,
+    pub atime_nsec: Option<u64>,
+    pub mtime: Option<i64>,
+    pub mtime_nsec: Option<u64>,
+    pub ctime: Option<i64>,
+    pub ctime_nsec: Option<u64>,
+    pub blocks: Option<i64>,
+    pub blksize: Option<i64>,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SusfsStatus {
@@ -123,6 +198,12 @@ pub struct SusfsStatus {
     pub variant: Option<String>,
     pub features: Vec<String>,
     pub proc_path_exists: bool,
+    #[serde(default)]
+    pub lkm_module_loaded: bool,
+    #[serde(default)]
+    pub module_card_description: Option<String>,
+    #[serde(default)]
+    pub boot_hook_dir_exists: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -304,11 +385,15 @@ pub fn susfs_add_sus_map(_pathname: &str) -> Result<(), i32> {
 
 #[cfg(target_os = "android")]
 pub fn susfs_add_sus_path(pathname: &str) -> Result<(), i32> {
+    let resolved = match fs::canonicalize(pathname) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(e) => return Err(-e.raw_os_error().unwrap_or(libc::ENOENT)),
+    };
     let mut p = StSusfsPath {
         target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
         err: ERR_CMD_NOT_SUPPORTED,
     };
-    copy_cstr(&mut p.target_pathname, pathname);
+    copy_cstr(&mut p.target_pathname, &resolved);
     unsafe { susfs_supercall(CMD_SUSFS_ADD_SUS_PATH, &mut p) };
     if p.err == 0 {
         Ok(())
@@ -319,6 +404,197 @@ pub fn susfs_add_sus_path(pathname: &str) -> Result<(), i32> {
 
 #[cfg(not(target_os = "android"))]
 pub fn susfs_add_sus_path(_pathname: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_add_sus_path_loop(pathname: &str) -> Result<(), i32> {
+    let mut p = StSusfsPath {
+        target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.target_pathname, pathname);
+    unsafe { susfs_supercall(CMD_SUSFS_ADD_SUS_PATH_LOOP, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_add_sus_path_loop(_pathname: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_enable_log(enabled: bool) -> Result<(), i32> {
+    let mut p = StSusfsBool {
+        enabled,
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    unsafe { susfs_supercall(CMD_SUSFS_ENABLE_LOG, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_enable_log(_enabled: bool) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_enable_avc_log_spoofing(enabled: bool) -> Result<(), i32> {
+    let mut p = StSusfsBool {
+        enabled,
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    unsafe { susfs_supercall(CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_enable_avc_log_spoofing(_enabled: bool) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_set_cmdline_or_bootconfig_file(file_path: &str) -> Result<(), i32> {
+    let resolved = match fs::canonicalize(file_path) {
+        Ok(p) => p,
+        Err(e) => return Err(-e.raw_os_error().unwrap_or(libc::ENOENT)),
+    };
+    let bytes = match fs::read(&resolved) {
+        Ok(b) => b,
+        Err(e) => return Err(-e.raw_os_error().unwrap_or(libc::EIO)),
+    };
+    if bytes.len() >= SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE {
+        return Err(-libc::EINVAL);
+    }
+    let mut p = Box::new(StSusfsBootconfig {
+        fake_cmdline_or_bootconfig: [0; SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE],
+        err: ERR_CMD_NOT_SUPPORTED,
+    });
+    p.fake_cmdline_or_bootconfig[..bytes.len()].copy_from_slice(&bytes);
+    unsafe { susfs_supercall(CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG, &mut *p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_set_cmdline_or_bootconfig_file(_file_path: &str) -> Result<(), i32> {
+    Err(ERR_CMD_NOT_SUPPORTED)
+}
+
+#[cfg(target_os = "android")]
+pub fn susfs_add_sus_kstat_statically(spec: &KstatStaticSpec) -> Result<(), i32> {
+    use std::ffi::CString;
+    let resolved = match fs::canonicalize(&spec.path) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(e) => return Err(-e.raw_os_error().unwrap_or(libc::ENOENT)),
+    };
+    let c_path = CString::new(resolved.as_str()).map_err(|_| -libc::EINVAL)?;
+    let mut sb: libc::stat = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::stat(c_path.as_ptr(), &mut sb) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or(libc::ENOENT);
+        return Err(-err);
+    }
+
+    let mut flags = 0i32;
+    let mut p = StSusfsKstat {
+        is_statically: true,
+        target_ino: sb.st_ino as u64,
+        target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
+        spoofed_ino: sb.st_ino as u64,
+        spoofed_dev: sb.st_dev as u64,
+        spoofed_nlink: sb.st_nlink as u32,
+        spoofed_size: sb.st_size as i64,
+        spoofed_atime_tv_sec: sb.st_atime as i64,
+        spoofed_atime_tv_nsec: sb.st_atime_nsec as u64,
+        spoofed_mtime_tv_sec: sb.st_mtime as i64,
+        spoofed_mtime_tv_nsec: sb.st_mtime_nsec as u64,
+        spoofed_ctime_tv_sec: sb.st_ctime as i64,
+        spoofed_ctime_tv_nsec: sb.st_ctime_nsec as u64,
+        spoofed_blocks: sb.st_blocks as i64,
+        spoofed_blksize: sb.st_blksize as i64,
+        flags: 0,
+        err: ERR_CMD_NOT_SUPPORTED,
+    };
+    copy_cstr(&mut p.target_pathname, &resolved);
+
+    if let Some(v) = spec.ino {
+        p.spoofed_ino = v;
+        flags |= KSTAT_SPOOF_INO;
+    }
+    if let Some(v) = spec.dev {
+        p.spoofed_dev = v;
+        flags |= KSTAT_SPOOF_DEV;
+    }
+    if let Some(v) = spec.nlink {
+        p.spoofed_nlink = v;
+        flags |= KSTAT_SPOOF_NLINK;
+    }
+    if let Some(v) = spec.size {
+        p.spoofed_size = v;
+        flags |= KSTAT_SPOOF_SIZE;
+    }
+    if let Some(v) = spec.atime {
+        p.spoofed_atime_tv_sec = v;
+        flags |= KSTAT_SPOOF_ATIME_TV_SEC;
+    }
+    if let Some(v) = spec.atime_nsec {
+        p.spoofed_atime_tv_nsec = v;
+        flags |= KSTAT_SPOOF_ATIME_TV_NSEC;
+    }
+    if let Some(v) = spec.mtime {
+        p.spoofed_mtime_tv_sec = v;
+        flags |= KSTAT_SPOOF_MTIME_TV_SEC;
+    }
+    if let Some(v) = spec.mtime_nsec {
+        p.spoofed_mtime_tv_nsec = v;
+        flags |= KSTAT_SPOOF_MTIME_TV_NSEC;
+    }
+    if let Some(v) = spec.ctime {
+        p.spoofed_ctime_tv_sec = v;
+        flags |= KSTAT_SPOOF_CTIME_TV_SEC;
+    }
+    if let Some(v) = spec.ctime_nsec {
+        p.spoofed_ctime_tv_nsec = v;
+        flags |= KSTAT_SPOOF_CTIME_TV_NSEC;
+    }
+    if let Some(v) = spec.blocks {
+        p.spoofed_blocks = v;
+        flags |= KSTAT_SPOOF_BLOCKS;
+    }
+    if let Some(v) = spec.blksize {
+        p.spoofed_blksize = v;
+        flags |= KSTAT_SPOOF_BLKSIZE;
+    }
+    p.flags = flags;
+
+    unsafe { susfs_supercall(CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY, &mut p) };
+    if p.err == 0 {
+        Ok(())
+    } else {
+        Err(p.err)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn susfs_add_sus_kstat_statically(_spec: &KstatStaticSpec) -> Result<(), i32> {
     Err(ERR_CMD_NOT_SUPPORTED)
 }
 
@@ -358,6 +634,8 @@ pub fn susfs_add_open_redirect(
 pub fn detect_susfs() -> SusfsStatus {
     let sys_loaded = Path::new(SUSFS_SYS_MODULE).is_dir();
     let proc_path_exists = Path::new(SUSFS_PROC_PATH).exists();
+    let module_card_description = read_module_card_description(Path::new(SUSFS_AVD_MODULE_PROP));
+    let boot_hook_dir_exists = Path::new(SUSFS_AVD_BOOT_D_DIR).is_dir();
     let version = query_version();
     let variant = if version.is_some() { query_variant() } else { None };
     let features = if version.is_some() {
@@ -372,7 +650,23 @@ pub fn detect_susfs() -> SusfsStatus {
         variant,
         features,
         proc_path_exists,
+        lkm_module_loaded: sys_loaded,
+        module_card_description,
+        boot_hook_dir_exists,
     }
+}
+
+fn read_module_card_description(path: &Path) -> Option<String> {
+    let content = fs::read_to_string(path).ok()?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("description=") {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Applies SUSFS hiding and `uname` rules directly through kernel supercalls (`reboot(2)` ABI).
@@ -530,5 +824,15 @@ mod tests {
 
         assert_eq!(size_of::<StSusfsEnabledFeatures>(), 8196);
         assert_eq!(offset_of!(StSusfsEnabledFeatures, err), 8192);
+
+        assert_eq!(size_of::<StSusfsBootconfig>(), 8196);
+        assert_eq!(offset_of!(StSusfsBootconfig, err), 8192);
+
+        assert_eq!(size_of::<StSusfsKstat>(), 376);
+        assert_eq!(offset_of!(StSusfsKstat, target_ino), 8);
+        assert_eq!(offset_of!(StSusfsKstat, target_pathname), 16);
+        assert_eq!(offset_of!(StSusfsKstat, spoofed_ino), 272);
+        assert_eq!(offset_of!(StSusfsKstat, flags), 368);
+        assert_eq!(offset_of!(StSusfsKstat, err), 372);
     }
 }

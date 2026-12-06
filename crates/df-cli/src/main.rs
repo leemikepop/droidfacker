@@ -1,4 +1,5 @@
 mod config;
+mod susfs_cmd;
 
 use clap::{Parser, Subcommand};
 use config::{AbiMode, RuntimeConfig, ZygiskRuntimePolicy, DEFAULT_CONFIG_PATH};
@@ -10,10 +11,12 @@ use df_prop::store::DEFAULT_PROPS_DIR;
 use df_prop::PropStore;
 use df_vfs::build_prop::SYSTEM_BUILD_PROP;
 use df_vfs::{
-    apply_battery_spoof, apply_susfs_rules, detect_susfs, stage_proc_spoof_files,
+    apply_battery_spoof, apply_rules_file, apply_susfs_rules, detect_susfs, stage_proc_spoof_files,
     sync_and_bind_mount_system_build_prop, BatterySpoofReport, ProcHardwareSpec, ProcStageResult,
-    SusfsConfig, DEFAULT_PROC_STAGE_DIR, PROC_MEMINFO,
+    SusfsConfig, DEFAULT_PROC_STAGE_DIR, DEFAULT_SUSFS_APPLY_LOG_PATH, DEFAULT_SUSFS_RULES_PATH,
+    PROC_MEMINFO,
 };
+use susfs_cmd::SusfsAction;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -111,6 +114,19 @@ enum Commands {
     Logs {
         #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
         config: PathBuf,
+    },
+    /// Dual-architecture SUSFS rule manager (supercall + LKM /proc inspection)
+    Susfs {
+        #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
+        config: PathBuf,
+        #[arg(long, default_value = DEFAULT_PROPS_DIR)]
+        props_dir: PathBuf,
+        #[arg(long)]
+        rules: Option<PathBuf>,
+        #[arg(long)]
+        apply_log: Option<PathBuf>,
+        #[command(subcommand)]
+        action: SusfsAction,
     },
 }
 
@@ -236,6 +252,7 @@ struct LogsReport {
     service_log: Option<String>,
     state_json: Option<String>,
     zygisk_json: Option<String>,
+    susfs_apply_log: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -370,7 +387,24 @@ fn run(cli: Cli) -> Result<(), String> {
                     extra_sus_paths: Vec::new(),
                     open_redirects,
                 };
-                Some(apply_susfs_rules(&sus_cfg))
+                let rep = apply_susfs_rules(&sus_cfg);
+                // Apply user-defined susfs.rules on ARM64 kernel SUSFS or when boot.d did not run yet
+                let rules_path = Path::new(DEFAULT_SUSFS_RULES_PATH);
+                if rep.status.loaded
+                    && rules_path.is_file()
+                    && !susfs_cmd::susfs_boot_already_applied()
+                {
+                    let log_path = PathBuf::from(&cfg.runtime_dir).join("susfs-apply.log");
+                    let user_rep = apply_rules_file(rules_path, &log_path, "service", None);
+                    susfs_cmd::mark_susfs_boot_applied();
+                    if user_rep.failed > 0 {
+                        warnings.push(format!(
+                            "susfs.rules applied {}/{} ({} failed; see susfs-apply.log)",
+                            user_rep.succeeded, user_rep.total_attempted, user_rep.failed
+                        ));
+                    }
+                }
+                Some(rep)
             } else {
                 None
             };
@@ -470,7 +504,24 @@ fn run(cli: Cli) -> Result<(), String> {
                     extra_sus_paths: Vec::new(),
                     open_redirects,
                 };
-                Some(apply_susfs_rules(&sus_cfg))
+                let rep = apply_susfs_rules(&sus_cfg);
+                // Apply user-defined susfs.rules on ARM64 kernel SUSFS or when boot.d did not run yet
+                let rules_path = Path::new(DEFAULT_SUSFS_RULES_PATH);
+                if rep.status.loaded
+                    && rules_path.is_file()
+                    && !susfs_cmd::susfs_boot_already_applied()
+                {
+                    let log_path = PathBuf::from(&cfg.runtime_dir).join("susfs-apply.log");
+                    let user_rep = apply_rules_file(rules_path, &log_path, "service", None);
+                    susfs_cmd::mark_susfs_boot_applied();
+                    if user_rep.failed > 0 {
+                        warnings.push(format!(
+                            "susfs.rules applied {}/{} ({} failed; see susfs-apply.log)",
+                            user_rep.succeeded, user_rep.total_attempted, user_rep.failed
+                        ));
+                    }
+                }
+                Some(rep)
             } else {
                 None
             };
@@ -795,17 +846,44 @@ fn run(cli: Cli) -> Result<(), String> {
                 service_log: fs::read_to_string(runtime_dir.join("service.log")).ok(),
                 state_json: fs::read_to_string(runtime_dir.join("state.json")).ok(),
                 zygisk_json: fs::read_to_string(runtime_dir.join("zygisk.json")).ok(),
+                susfs_apply_log: fs::read_to_string(runtime_dir.join("susfs-apply.log"))
+                    .or_else(|_| fs::read_to_string(DEFAULT_SUSFS_APPLY_LOG_PATH))
+                    .ok(),
             };
             print_out(json, &report, || {
                 format!(
-                    "logs from {} (post-fs-data={} service={} state={} zygisk={})",
+                    "logs from {} (post-fs-data={} service={} state={} zygisk={} susfs_apply={})",
                     report.runtime_dir,
                     report.post_fs_data_log.is_some(),
                     report.service_log.is_some(),
                     report.state_json.is_some(),
-                    report.zygisk_json.is_some()
+                    report.zygisk_json.is_some(),
+                    report.susfs_apply_log.is_some()
                 )
             })
+        }
+        Commands::Susfs {
+            config,
+            props_dir,
+            rules,
+            apply_log,
+            action,
+        } => {
+            let cfg = RuntimeConfig::load_or_default(&config)?;
+            let runtime_dir = PathBuf::from(&cfg.runtime_dir);
+            let live_sdk = PropStore::open(&props_dir)
+                .ok()
+                .and_then(|s| read_live_sdk(&s));
+            let default_log = apply_log.unwrap_or_else(|| runtime_dir.join("susfs-apply.log"));
+            susfs_cmd::handle_susfs_command(
+                action,
+                rules,
+                Some(default_log),
+                &runtime_dir,
+                live_sdk,
+                json,
+                |as_json, val, human| print_out(as_json, val, || human.to_string()),
+            )
         }
     }
 }
@@ -983,5 +1061,72 @@ mod tests {
         let p35 = list.iter().find(|p| p.id == "xiaomi12-api35").expect("xiaomi12-api35");
         assert!(!p35.active);
         assert!(!p35.valid_for_live_sdk);
+    }
+
+    #[test]
+    fn cli_parses_susfs_subcommands() {
+        let cli = Cli::try_parse_from([
+            "droidfackerd",
+            "--json",
+            "susfs",
+            "add",
+            "--rule",
+            "add_sus_path_loop /sdcard/TWRP",
+            "--apply",
+        ])
+        .expect("parse susfs add");
+        assert!(cli.json);
+        assert!(matches!(
+            cli.command,
+            Commands::Susfs {
+                action: SusfsAction::Add { apply: true, .. },
+                ..
+            }
+        ));
+
+        let cli2 = Cli::try_parse_from([
+            "droidfackerd",
+            "--json",
+            "susfs",
+            "setting",
+            "--key",
+            "uname",
+            "--value",
+            "6.1.162",
+            "--value2",
+            "default",
+            "--save",
+        ])
+        .expect("parse susfs setting");
+        assert!(matches!(
+            cli2.command,
+            Commands::Susfs {
+                action: SusfsAction::Setting { save: true, .. },
+                ..
+            }
+        ));
+
+        let cli3 = Cli::try_parse_from([
+            "droidfackerd",
+            "--json",
+            "susfs",
+            "toggle",
+            "--line",
+            "1",
+            "--enabled",
+            "false",
+        ])
+        .expect("parse susfs toggle");
+        assert!(matches!(
+            cli3.command,
+            Commands::Susfs {
+                action: SusfsAction::Toggle {
+                    line: 1,
+                    enabled: false,
+                    apply: false,
+                },
+                ..
+            }
+        ));
     }
 }

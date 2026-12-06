@@ -4,6 +4,64 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-06
 
+### Dual-architecture SUSFS rule manager (`df-vfs` + `droidfackerd susfs` + WebUI SUSFS tab & EN/繁中 i18n)
+
+- **What:** Integrated a complete dual-architecture (`arm64-v8a` + `x86_64`) SUSFS rule manager into
+  `droidfacker` aligned with `avd-kernelsu-x86_64`'s `docs/susfs-interface.md` and `susfs-gui-handoff/PLAN.md`
+  (branch `feat/susfs-manager-webui`):
+  - **Native SUSFS v2.3.0 supercalls (`crates/df-vfs/src/susfs.rs`)**:
+    - Added `susfs_add_sus_path_loop` (`0x55553`), `susfs_add_sus_kstat_statically` (`0x55572`, with LP64 ABI
+      layout tests matching `st_susfs_sus_kstat`), `susfs_enable_log` (`0x555a0`),
+      `susfs_set_cmdline_or_bootconfig_file` (`0x555b0`), and `susfs_enable_avc_log_spoofing` (`0x60010`), plus
+      `realpath` canonicalization in `susfs_add_sus_path`.
+    - Enriched `SusfsStatus` with `lkm_module_loaded`, `module_card_description`, and `boot_hook_dir_exists`.
+  - **Safe rules engine, `/proc/susfs_*` parser & reconciler (`crates/df-vfs/src/susfs_rules.rs`)**:
+    - Implemented zero-`eval` quoted rule tokenizer + strict command whitelist parser supporting `#off` disabled
+      rules, 255-byte path limits, `uid_scheme` `0..=4`, and atomic `0600` writes to
+      `/data/adb/droidfacker/susfs.rules`.
+    - Implemented `/proc/susfs_{path,map,kstat,open_redirect,enable_log,avc_spoof,hide_mounts,hide_modules}`
+      and `/sys/module/susfs_guard_lkm/parameters/mount_stat` parsers, Linux `(major << 20) | minor` `stat(2)`
+      matching for `/proc/susfs_map`, live `del` writers, and `susfs-apply.log` structured recording.
+    - Implemented progressive-enhancement reconciliation supporting both **ARM64 / upstream kernel SUSFS**
+      (supercall-only mode with full editing, live apply, boot auto-apply, and honest reboot-to-undo messaging)
+      and **`susfs_guard_lkm` LKM** (live kernel listing, 4-source classification: `user` / `droidfacker`
+      built-in / `external` unsaved / `susfs_ours` protected, instant live `del`, and LKM advanced controls).
+  - **CLI & boot hooks (`crates/df-cli/src/{susfs_cmd,main}.rs`, `module/{customize,uninstall,susfs-boot-hook}.sh`, `scripts/build.py`)**:
+    - Added `droidfackerd susfs <inspect|apply|add|toggle|delete|delete-live|adopt|set-raw|setting|advanced|apply-preset>`
+      JSON subcommands and `susfs_apply_log` to `droidfackerd logs`.
+    - Installed `/data/adb/susfs_guard_lkm_avd/boot.d/50-droidfacker.sh` via `customize.sh` (removed cleanly by
+      `uninstall.sh`) plus per-boot idempotent fallback application in `apply-late` so ARM64 devices without
+      `susfs_guard_lkm_avd` also auto-apply `susfs.rules` on every boot.
+  - **WebUI SUSFS tab & EN / 繁體中文 i18n (`module/webroot/{i18n,susfs_ui,ksu,app}.js`, `index.html`, `style.css`)**:
+    - Added zero-dependency 5th tab (`SUSFS`) with capability pills, progressive ARM64/x86_64 banners, category
+      filters, built-in & `[ours]` toggles, quick live settings (`hide_mounts`, `enable_log`, `avc_spoof`,
+      `uname`, `bootconfig` with non-reversible warning + `/proc/bootconfig` preview), Add Rule modal, Presets
+      modal, validated Raw Rules editor modal, LKM advanced controls, interactive offline Preview Mode mocks,
+      and topbar `EN / 繁中` language switcher.
+- **Why:** Provide a single, zero-dependency, dual-architecture (`arm64-v8a` + `x86_64`) WebUI and CLI for
+  managing SUSFS rules without shell-eval fragility or GPL-3/external dependencies.
+- **Where:** `crates/df-vfs/Cargo.toml`, `crates/df-vfs/src/{lib,susfs,susfs_rules}.rs`,
+  `crates/df-cli/src/{main,susfs_cmd}.rs`, `module/{customize,uninstall,susfs-boot-hook}.sh`,
+  `module/webroot/{index.html,style.css,i18n.js,ksu.js,susfs_ui.js,app.js}`, `scripts/build.py`,
+  `docs/notes/environment.md`, `CHANGELOG.md`. Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `cargo test --workspace --offline` → 39/39 passed (including ABI layout, tokenizer injection rejection,
+    `/proc/susfs_*` parsing, ARM64 + LKM reconciliation, base64, and CLI subcommand tests).
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `node --check` on all 4 WebUI JS modules → `JS_SYNTAX_OK`.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned
+    (`PT_LOAD p_align=[0x4000, ...]`), packed `dist/droidfacker-v0.1.0.zip` (1,705,360 bytes).
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs` + `droidfacker-v0.1.0.zip`, deleted cleanly after run):
+    - Verified `boot.d/50-droidfacker.sh`, `uninstall.sh`, and WebUI assets installed cleanly.
+    - `susfs inspect` matched all 12 built-in `droidfacker` `add_sus_map` entries by `(ino, dev)` with zero
+      duplicates and parsed all 7 SUSFS `[ours]` entries.
+    - Verified live `add` (`add_sus_path` + `add_sus_path_loop`), `toggle` disable/enable with instant
+      `/proc/susfs_path` removal, `setting` (`avc_spoof`), `set-raw` shell-injection rejection, `advanced`
+      `hide_mounts` add/del, external `ksu_susfs` rule detection + `delete-live`, cold-reboot auto-apply
+      persistence (`3/3 succeeded, 0 failed`), and `audit --summary` (**353/353 clean**).
+- **Follow-ups:** Re-verify `boot.d` trigger timing once `avd-kernelsu-x86_64` merges Stage 0 (`load.sh`
+  `boot.d` support) into a release.
+
 ### SUSFS self-map hiding & complete Java/native GLES `glGetString` hooking
 
 - **What:** Closed the two remaining app-visible traces from Duck Detector re-testing (`after_v2` report):

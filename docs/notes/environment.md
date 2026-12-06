@@ -104,6 +104,14 @@ never have to re-probe from scratch.
     - SUSFS `CMD_SUSFS_ADD_SUS_MAP` cleanly accepts `/data/adb/modules/droidfacker/zygisk/{x86_64,arm64-v8a}.so`
       (`err=0` on API 36.0 `susfs_guard_lkm` v2.3.0), hiding `droidfacker`'s own Zygisk library from unmounted
       apps' `/proc/self/maps` and `/proc/self/smaps`.
+    - **`susfs_guard_lkm` `/proc/susfs_*` live inspection (verified 2026-12-06 on API 36.0)**:
+      - `/proc/susfs_map` emits `ino=<u64> dev=<u64>` where `dev` is kernel `MKDEV` `(major << 20) | minor`
+        (computed cleanly via `libc::major(st_dev)` / `libc::minor(st_dev)` in `df-vfs::susfs_rules`).
+      - `/proc/susfs_path`, `/proc/susfs_map`, `/proc/susfs_kstat`, and `/proc/susfs_open_redirect` support
+        instant live removal via `del <path>\n`, while `[ours: ...]` self-protection entries are read-only.
+      - On ARM64 real devices / upstream kernel SUSFS without `/proc/susfs_*`, native `reboot(2)` supercalls
+        (`0x55550`, `0x55553`, `0x55561`, `0x55572`, `0x55590`, `0x555a0`, `0x555b0`, `0x555c0`, `0x60010`,
+        `0x60020`) work directly for rule management and boot auto-apply.
 
 - **`../droidtells`** (`main` at `a835d5c`, `docs/m2a-plan` worktree at `4e188cc` as of 2026-12-04):
   - Two APK flavors:

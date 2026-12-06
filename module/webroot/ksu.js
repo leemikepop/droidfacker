@@ -135,10 +135,288 @@ const mockState = {
       active: false,
     },
   ],
+  susfs: {
+    rawLines: [
+      "# User SUSFS rules (Preview Mode)",
+      "add_sus_path_loop /data/local/tmp/frida-server",
+      "#off add_sus_path /sdcard/TWRP",
+      "hide_sus_mnts_for_non_su_procs 1",
+    ],
+    settings: {
+      hide_sus_mnts: true,
+      enable_log: false,
+      avc_spoof: true,
+      uname_release: "6.1.162-android14-11-g9dd05ae3a1de-ab16261587",
+      uname_version: "#1 SMP PREEMPT Thu Jan 1 00:00:00 UTC 2026",
+      bootconfig_preview: "androidboot.verifiedbootstate = \"green\"\nandroidboot.vbmeta.device_state = \"locked\"",
+    },
+    externalPaths: ["/data/local/tmp/external_probe"],
+    hideMountsPrefixes: ["/data/adb/"],
+    hideModulesNames: ["susfs_guard_lkm"],
+  },
 };
+
+function buildMockSusfsInspect() {
+  const rules = [];
+  mockState.susfs.rawLines.forEach((raw, idx) => {
+    const trimmed = raw.trim();
+    if (!trimmed || (trimmed.startsWith("#") && !trimmed.startsWith("#off "))) return;
+    const enabled = !trimmed.startsWith("#off ");
+    const body = enabled ? trimmed : trimmed.slice(5).trim();
+    const parts = body.split(/\s+/);
+    const cmd = parts[0];
+    let category = "setting";
+    if (cmd.includes("path")) category = "path";
+    else if (cmd.includes("map")) category = "map";
+    else if (cmd.includes("kstat")) category = "kstat";
+    else if (cmd.includes("redirect")) category = "open_redirect";
+    rules.push({
+      id: `user-L${idx + 1}`,
+      category,
+      command: cmd,
+      display: parts.slice(1).join(" "),
+      state: enabled ? "saved_active" : "saved_disabled",
+      source: "user",
+      line_no: idx + 1,
+      enabled,
+      error_detail: null,
+      can_delete_live: enabled && cmd !== "set_cmdline_or_bootconfig",
+      reboot_to_undo: cmd === "set_cmdline_or_bootconfig",
+      adopt_rule: null,
+      live_delete_kind: null,
+      live_delete_target: null,
+    });
+  });
+
+  rules.push(
+    {
+      id: "builtin-map-ndk",
+      category: "map",
+      command: "add_sus_map",
+      display: "/system/lib64/libndk_translation.so",
+      state: "builtin",
+      source: "droidfacker",
+      line_no: null,
+      enabled: true,
+      error_detail: null,
+      can_delete_live: false,
+      reboot_to_undo: false,
+      adopt_rule: null,
+      live_delete_kind: null,
+      live_delete_target: null,
+    },
+    {
+      id: "builtin-redir-cpuinfo",
+      category: "open_redirect",
+      command: "add_open_redirect",
+      display: "/proc/cpuinfo -> /dev/.df_proc/cpuinfo (uid=3)",
+      state: "builtin",
+      source: "droidfacker",
+      line_no: null,
+      enabled: true,
+      error_detail: null,
+      can_delete_live: false,
+      reboot_to_undo: false,
+      adopt_rule: null,
+      live_delete_kind: null,
+      live_delete_target: null,
+    },
+    {
+      id: "ours-susfs-path",
+      category: "path",
+      command: "susfs_self_protect",
+      display: "/proc/susfs_path",
+      state: "system_ours",
+      source: "susfs_ours",
+      line_no: null,
+      enabled: true,
+      error_detail: null,
+      can_delete_live: false,
+      reboot_to_undo: false,
+      adopt_rule: null,
+      live_delete_kind: null,
+      live_delete_target: null,
+    }
+  );
+
+  for (const ep of mockState.susfs.externalPaths) {
+    rules.push({
+      id: `ext-path-${ep}`,
+      category: "path",
+      command: "add_sus_path",
+      display: ep,
+      state: "active_unsaved",
+      source: "external",
+      line_no: null,
+      enabled: true,
+      error_detail: null,
+      can_delete_live: true,
+      reboot_to_undo: false,
+      adopt_rule: `add_sus_path ${ep}`,
+      live_delete_kind: "path",
+      live_delete_target: ep,
+    });
+  }
+
+  return {
+    status: {
+      loaded: true,
+      version: "v2.3.0",
+      variant: "GKI-LKM",
+      features: [
+        "CONFIG_KSU_SUSFS_SUS_PATH",
+        "CONFIG_KSU_SUSFS_SUS_MOUNT",
+        "CONFIG_KSU_SUSFS_SUS_KSTAT",
+        "CONFIG_KSU_SUSFS_SPOOF_UNAME",
+        "CONFIG_KSU_SUSFS_OPEN_REDIRECT",
+        "CONFIG_KSU_SUSFS_SUS_MAP",
+      ],
+      proc_path_exists: true,
+      lkm_module_loaded: true,
+      module_card_description: "✅ SUSFS v2.3.0 loaded (a16-api36.0-6.6, post-fs-data)",
+      boot_hook_dir_exists: true,
+    },
+    capabilities: { supercall: true, proc_inspect: true, boot_hook_dir: true },
+    rules_path: "/data/adb/droidfacker/susfs.rules",
+    apply_log_path: "/data/adb/droidfacker/runtime/susfs-apply.log",
+    live_sdk: 36,
+    kstat_layer_inactive: false,
+    settings: structuredClone(mockState.susfs.settings),
+    rules,
+    parse_errors: [],
+    advanced: {
+      available: true,
+      hide_mounts_prefixes: [...mockState.susfs.hideMountsPrefixes],
+      hide_modules_names: [...mockState.susfs.hideModulesNames],
+    },
+    last_apply: {
+      stage: "post-fs-data",
+      timestamp_secs: Math.floor(Date.now() / 1000),
+      total_attempted: 2,
+      succeeded: 2,
+      failed: 0,
+      parse_errors: [],
+      items: [],
+    },
+    presets: [
+      {
+        id: "avd_stealth_defaults",
+        title_en: "Stealth Defaults (Mounts + AVC + Quiet Log)",
+        title_zh: "基礎隱藏設定（隱藏掛載＋AVC 偽裝＋關閉日誌）",
+        description_en: "Hides KernelSU mounts, spoofs su AVC denials, and disables verbose SUSFS kernel logs.",
+        description_zh: "對一般 App 隱藏 KernelSU 掛載、將 su 的 AVC 記錄偽裝為 priv_app，並關閉多餘日誌。",
+        rules: [
+          { rule: "hide_sus_mnts_for_non_su_procs 1", reason: "Hide KernelSU bind-mounts" },
+          { rule: "enable_avc_log_spoofing 1", reason: "Mask su in SELinux AVC denials" },
+          { rule: "enable_log 0", reason: "Silence kernel diagnostic logs" },
+        ],
+      },
+      {
+        id: "hide_common_root_paths",
+        title_en: "Hide Common Root / Toolkit Paths",
+        title_zh: "隱藏常見 Root / 除錯工具路徑",
+        description_en: "Adds non-failing loop rules for common recovery and Frida paths.",
+        description_zh: "以 add_sus_path_loop 加入常見除錯與 Recovery 目錄。",
+        rules: [
+          { rule: "add_sus_path_loop /sdcard/TWRP", reason: "Hide TWRP folder" },
+          { rule: "add_sus_path_loop /data/local/tmp/frida-server", reason: "Hide Frida binary" },
+        ],
+      },
+    ],
+    raw_rules_text: mockState.susfs.rawLines.join("\n") + "\n",
+  };
+}
+
+function getOpt(args, flag) {
+  const idx = args.indexOf(flag);
+  return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : null;
+}
+
+function mockSusfs(args) {
+  const sub = args[1];
+  if (sub === "inspect") return buildMockSusfsInspect();
+  if (sub === "apply") {
+    return { stage: getOpt(args, "--stage") || "manual", total_attempted: 2, succeeded: 2, failed: 0, items: [] };
+  }
+  if (sub === "add" || sub === "adopt") {
+    const rule = getOpt(args, "--rule") || "";
+    mockState.susfs.rawLines.push(rule);
+    return { ok: true, action: sub, applied: args.includes("--apply"), message: `Saved rule: ${rule}` };
+  }
+  if (sub === "toggle") {
+    const line = Number(getOpt(args, "--line")) - 1;
+    const enabled = getOpt(args, "--enabled") === "true";
+    if (line >= 0 && line < mockState.susfs.rawLines.length) {
+      const cur = mockState.susfs.rawLines[line].replace(/^#off\s+/, "");
+      mockState.susfs.rawLines[line] = enabled ? cur : `#off ${cur}`;
+    }
+    return { ok: true, action: "toggle", live_undone: !enabled, reboot_required: false, message: "Updated rule state." };
+  }
+  if (sub === "delete") {
+    const line = Number(getOpt(args, "--line")) - 1;
+    if (line >= 0 && line < mockState.susfs.rawLines.length) {
+      mockState.susfs.rawLines.splice(line, 1);
+    }
+    return { ok: true, action: "delete", live_undone: true, reboot_required: false, message: "Deleted rule." };
+  }
+  if (sub === "delete-live") {
+    const target = getOpt(args, "--target");
+    mockState.susfs.externalPaths = mockState.susfs.externalPaths.filter((p) => p !== target);
+    return { ok: true, action: "delete_live", live_undone: true, reboot_required: false, message: `Deleted live ${target}` };
+  }
+  if (sub === "set-raw") {
+    const b64 = getOpt(args, "--content-b64") || "";
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const text = new TextDecoder().decode(bytes);
+    mockState.susfs.rawLines = text.replace(/\r\n/g, "\n").split("\n").filter((l, i, arr) => !(i === arr.length - 1 && l === ""));
+    return { ok: true, action: "set_raw", message: "Saved validated rules." };
+  }
+  if (sub === "setting") {
+    const key = getOpt(args, "--key");
+    const val = getOpt(args, "--value");
+    const val2 = getOpt(args, "--value2");
+    if (key === "hide_mounts") mockState.susfs.settings.hide_sus_mnts = val === "1" || val === "true";
+    if (key === "enable_log") mockState.susfs.settings.enable_log = val === "1" || val === "true";
+    if (key === "avc_spoof") mockState.susfs.settings.avc_spoof = val === "1" || val === "true";
+    if (key === "uname") {
+      if (val && val !== "default") mockState.susfs.settings.uname_release = val;
+      if (val2 && val2 !== "default") mockState.susfs.settings.uname_version = val2;
+    }
+    return { ok: true, action: "setting", applied: true, reboot_required: key === "bootconfig", message: `Updated ${key}.` };
+  }
+  if (sub === "advanced") {
+    const kind = getOpt(args, "--kind");
+    const op = getOpt(args, "--op");
+    const val = getOpt(args, "--value");
+    const list = kind === "hide_mounts" ? mockState.susfs.hideMountsPrefixes : mockState.susfs.hideModulesNames;
+    if (op === "add" && val && !list.includes(val)) list.push(val);
+    if (op === "del" && val) {
+      const idx = list.indexOf(val);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+    if (op === "reset" && kind === "hide_mounts") {
+      mockState.susfs.hideMountsPrefixes = ["/data/adb/"];
+    }
+    return { ok: true, action: "advanced", message: `Executed ${op} on ${kind}.` };
+  }
+  if (sub === "apply-preset") {
+    const id = getOpt(args, "--id");
+    const preset = buildMockSusfsInspect().presets.find((p) => p.id === id);
+    if (preset) {
+      for (const r of preset.rules) {
+        if (!mockState.susfs.rawLines.includes(r.rule)) mockState.susfs.rawLines.push(r.rule);
+      }
+    }
+    return { ok: true, action: "apply_preset", applied: true, message: `Added preset ${id}.` };
+  }
+  throw new Error(`Unsupported mock susfs command: ${args.join(" ")}`);
+}
 
 function mockDroidfackerd(args) {
   const [cmd, sub] = args;
+  if (cmd === "susfs") {
+    return mockSusfs(args);
+  }
   if (cmd === "status") {
     const resolved =
       mockState.config.profile === "auto"
@@ -229,6 +507,7 @@ function mockDroidfackerd(args) {
       service_log: JSON.stringify({ stage: "service", profile_id: "pixel7-api36", warnings: [] }, null, 2),
       state_json: JSON.stringify({ preview: true }, null, 2),
       zygisk_json: JSON.stringify(mockState.config.zygisk, null, 2),
+      susfs_apply_log: JSON.stringify(buildMockSusfsInspect().last_apply, null, 2),
     };
   }
   throw new Error(`Unsupported mock command: ${args.join(" ")}`);

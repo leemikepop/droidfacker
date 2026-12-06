@@ -235,6 +235,8 @@ def pack_zip(outputs: dict[str, tuple[Path, Path]], out_zip: Path) -> None:
             ("customize.sh", 0o755),
             ("post-fs-data.sh", 0o755),
             ("service.sh", 0o755),
+            ("uninstall.sh", 0o755),
+            ("susfs-boot-hook.sh", 0o755),
         ]:
             src = ROOT / "module" / fname
             write_lf_text(zf, fname, src.read_text(encoding="utf-8"), mode)

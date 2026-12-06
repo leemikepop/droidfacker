@@ -1,4 +1,6 @@
 import { hasKsuBridge, runDroidfackerd } from "./ksu.js";
+import { applyI18n, toggleLang } from "./i18n.js";
+import { initSusfsUi } from "./susfs_ui.js";
 
 const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
 const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
@@ -233,6 +235,18 @@ async function loadLogs(showToast = false) {
   }
 }
 
+function openLogModal(title, content) {
+  logDialogTitle.textContent = title;
+  logDialogContent.textContent = content ?? "(File not present yet)";
+  if (typeof logDialog.showModal === "function") {
+    logDialog.showModal();
+  } else {
+    logDialog.setAttribute("open", "");
+  }
+}
+
+const susfsUi = initSusfsUi({ announce, openLogModal });
+
 async function refreshAll() {
   try {
     const [status, profiles, cfg] = await Promise.all([
@@ -243,10 +257,16 @@ async function refreshAll() {
     renderStatus(status);
     renderProfiles(profiles);
     renderConfig(cfg);
+    await susfsUi.refreshSusfs();
   } catch (err) {
     announce(`Refresh failed: ${err.message}`);
   }
 }
+
+document.getElementById("btn-lang").addEventListener("click", () => {
+  toggleLang();
+  susfsUi.rerenderForLang();
+});
 
 document.getElementById("btn-refresh").addEventListener("click", async () => {
   await refreshAll();
@@ -342,13 +362,7 @@ for (const btn of document.querySelectorAll("[data-log-key]")) {
   btn.addEventListener("click", async () => {
     if (!cachedLogs) await loadLogs(false);
     const key = btn.getAttribute("data-log-key");
-    logDialogTitle.textContent = btn.textContent;
-    logDialogContent.textContent = cachedLogs?.[key] ?? "(File not present yet)";
-    if (typeof logDialog.showModal === "function") {
-      logDialog.showModal();
-    } else {
-      logDialog.setAttribute("open", "");
-    }
+    openLogModal(btn.textContent, cachedLogs?.[key]);
   });
 }
 
@@ -360,4 +374,5 @@ document.getElementById("btn-close-dialog").addEventListener("click", () => {
   }
 });
 
+applyI18n(document);
 refreshAll();
