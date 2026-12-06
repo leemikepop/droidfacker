@@ -93,6 +93,17 @@ never have to re-probe from scratch.
     - When hooking `dlopen` / `android_dlopen_ext` / `dlsym` from a Zygisk `.so`, forward through Bionic's
       `__loader_dlopen` / `__loader_android_dlopen_ext` / `__loader_dlsym` with the original library's executable
       `PT_LOAD` address as `caller_addr` to preserve Android linker namespace checks.
+    - **Crucial Bionic symbol lookup quirk (verified 2026-12-06)**: `__loader_android_dlopen_ext` is exported from
+      `libdl_android.so` / `ld-android.so`, **not** `libdl.so` (`RTLD_DEFAULT`). Calling
+      `dlsym(RTLD_DEFAULT, "__loader_android_dlopen_ext")` returns `NULL` and silently skips `libnativeloader.so`
+      late-load hooks; probe `libdl_android.so` and `ld-android.so` via `dlopen(..., RTLD_NOW | RTLD_NOLOAD)`.
+    - For Java GLES probes (`GLES20.glGetString`, `GLES10.glGetString`, `com/google/android/gles_jni/GLImpl.glGetString`),
+      use Zygisk v4 `api.hook_jni_native_methods` (zero inline hooks, zero `libc.so` hooks) in addition to native
+      GOT patching, because AOSP `GLES20`/`GLImpl` register native JNI bindings in `libandroid_runtime.so` /
+      `libandroid_graphics.so`.
+    - SUSFS `CMD_SUSFS_ADD_SUS_MAP` cleanly accepts `/data/adb/modules/droidfacker/zygisk/{x86_64,arm64-v8a}.so`
+      (`err=0` on API 36.0 `susfs_guard_lkm` v2.3.0), hiding `droidfacker`'s own Zygisk library from unmounted
+      apps' `/proc/self/maps` and `/proc/self/smaps`.
 
 - **`../droidtells`** (`main` at `a835d5c`, `docs/m2a-plan` worktree at `4e188cc` as of 2026-12-04):
   - Two APK flavors:

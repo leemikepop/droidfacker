@@ -131,11 +131,37 @@ pub mod hooks {
         let _ = GPU_STATE.set(state);
         // Resolve Bionic's internal __loader_dlsym so caller namespace attribution stays exact.
         let sym = CString::new("__loader_dlsym").unwrap();
-        let fn_ptr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, sym.as_ptr()) };
+        let fn_ptr = unsafe { resolve_bionic_loader_symbol(sym.as_ptr()) };
         if !fn_ptr.is_null() {
             LOADER_DLSYM.store(fn_ptr, Ordering::Release);
         }
         true
+    }
+
+    pub fn gles_override_cstr(name: u32) -> Option<&'static CString> {
+        GPU_STATE.get().and_then(|s| select_gles_override(name, s))
+    }
+
+    /// Resolves Bionic internal `__loader_*` symbols across `RTLD_DEFAULT`, `libdl_android.so`,
+    /// and `ld-android.so` (since `__loader_android_dlopen_ext` is exported from `libdl_android.so`,
+    /// not `libdl.so`).
+    pub unsafe fn resolve_bionic_loader_symbol(sym: *const c_char) -> *mut c_void {
+        let direct = libc::dlsym(libc::RTLD_DEFAULT, sym);
+        if !direct.is_null() {
+            return direct;
+        }
+        for lib in ["libdl_android.so", "ld-android.so", "libdl.so"] {
+            if let Ok(c_lib) = CString::new(lib) {
+                let h = libc::dlopen(c_lib.as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD);
+                if !h.is_null() {
+                    let p = libc::dlsym(h, sym);
+                    if !p.is_null() {
+                        return p;
+                    }
+                }
+            }
+        }
+        ptr::null_mut()
     }
 
     pub fn hook_gl_get_string_ptr() -> *mut c_void {
