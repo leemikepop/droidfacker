@@ -4,6 +4,46 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-06
 
+### SUSFS self-map hiding & complete Java/native GLES `glGetString` hooking
+
+- **What:** Closed the two remaining app-visible traces from Duck Detector re-testing (`after_v2` report):
+  - `crates/df-vfs/src/susfs.rs`: Added `DROIDFACKER_ZYGISK_PATHS`
+    (`/data/adb/modules/droidfacker/zygisk/x86_64.so` and `arm64-v8a.so`) to `hide_translator_maps` so
+    SUSFS `CMD_SUSFS_ADD_SUS_MAP` hides `droidfacker`'s own Zygisk shared object from unmounted apps'
+    `/proc/self/maps` and `/proc/self/smaps`.
+  - `crates/df-zygisk/src/gpu.rs` & `crates/df-zygisk/src/zygisk_abi.rs`:
+    - Added `resolve_bionic_loader_symbol()` to probe `RTLD_DEFAULT`, `libdl_android.so`, `ld-android.so`,
+      and `libdl.so` (`RTLD_NOW | RTLD_NOLOAD`), fixing a bug where `dlsym(RTLD_DEFAULT, "__loader_android_dlopen_ext")`
+      returned `NULL` because `__loader_android_dlopen_ext` is exported from `libdl_android.so`, not `libdl.so`
+      (which previously skipped `libnativeloader.so` late-load GOT patching for app-loaded native `.so`s).
+    - Added official Zygisk v4 `api.hook_jni_native_methods` hooks on `android/opengl/GLES20`,
+      `android/opengl/GLES10`, and `com/google/android/gles_jni/GLImpl` (`glGetString(I)Ljava/lang/String;`)
+      so Java off-screen EGL/GLES renderer probes are spoofed cleanly without any inline `.text` or `libc.so`
+      hooks, and extended `is_android_runtime_lib` to also cover `libandroid_graphics.so`.
+- **Why:** Eliminate the `Maps-only module` (`droidfacker/zygisk/*.so`) review signal in Duck Detector's
+  `Memory` / `Zygisk` panels and ensure both Java (`GLES20`/`GLES10`/`GLImpl`) and late-loaded native
+  (`android_dlopen_ext`) `glGetString` probes report the spoofed GPU vendor/renderer instead of
+  `Android Emulator OpenGL ES Translator`.
+- **Where:** `crates/df-vfs/src/susfs.rs`, `crates/df-zygisk/src/{gpu,zygisk_abi}.rs`,
+  `docs/notes/environment.md`, `CHANGELOG.md`. Branch `fix/susmap-self-and-gles-hook`.
+- **Verified:**
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `cargo test --workspace --offline` → 32/32 passed.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned
+    (`PT_LOAD p_align = [0x4000, ...]`), packed `dist/droidfacker-v0.1.0.zip` (1,534,406 bytes).
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs` + `Zygisk-Next 1.5.3` + `droidfacker-v0.1.0.zip`,
+    deleted cleanly after run):
+    - `service.log`: `warnings: []`, `susfs.warnings: []`, both
+      `add_sus_map(/data/adb/modules/droidfacker/zygisk/x86_64.so)` and
+      `add_sus_map(/data/adb/modules/droidfacker/zygisk/arm64-v8a.so)` succeeded with `err=0`.
+    - `droidfackerd audit --summary` → **353 / 353 clean, 0 failed**; zero `/data/adb` in app
+      `/proc/self/mountinfo`; zero `droidfacker/zygisk` or `Android Emulator OpenGL ES Translator` leaks.
+    - `droidtells` `universal` & `armOnly` (with both added to `target_packages`, Reference policy v3):
+      zero crashes in `logcat -b crash`, **`virtual: likely_real 0.0 / 4.0`**,
+      **`identity: consistent 0.0 / 4.0`**, **`ADT offline: 0 low_risk`**.
+- **Follow-ups:** Re-test on API 35 AVD against Duck Detector to verify `Graphics renderer` and `Memory`
+  (`droidfacker/zygisk/x86_64.so`) signals are cleared.
+
 ### Duck Detector red-team fixes: `Build.CPU_ABI*` global user-app sync, QEMU prop cleanup, HAL `sus_map`, and `/dev/.df_proc` `build.prop` staging
 
 - **What:** Fixed four real-world detection findings surfaced by running Duck Detector (API 35 x86_64 AVD)

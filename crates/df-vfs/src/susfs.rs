@@ -24,6 +24,11 @@ pub const TRANSLATOR_PATHS: &[&str] = &[
     "/system/lib/libhoudini.so",
 ];
 
+pub const DROIDFACKER_ZYGISK_PATHS: &[&str] = &[
+    "/data/adb/modules/droidfacker/zygisk/x86_64.so",
+    "/data/adb/modules/droidfacker/zygisk/arm64-v8a.so",
+];
+
 pub const EMULATOR_HAL_MAP_PATHS: &[&str] = &[
     "/vendor/lib64/hw/android.hardware.graphics.mapper@3.0-impl-ranchu.so",
     "/vendor/lib64/hw/android.hardware.graphics.mapper@4.0-impl-ranchu.so",
@@ -410,10 +415,14 @@ pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
         }
     }
 
-    // 3. Hide native bridge translator & emulator vendor HAL file-backed maps
+    // 3. Hide native bridge translator, emulator vendor HAL, and droidfacker Zygisk maps
     let mut maps_to_hide: Vec<String> = cfg.extra_sus_maps.clone();
     if cfg.hide_translator_maps {
-        for p in TRANSLATOR_PATHS.iter().chain(EMULATOR_HAL_MAP_PATHS.iter()) {
+        for p in TRANSLATOR_PATHS
+            .iter()
+            .chain(EMULATOR_HAL_MAP_PATHS.iter())
+            .chain(DROIDFACKER_ZYGISK_PATHS.iter())
+        {
             let s = (*p).to_string();
             if Path::new(p).exists() && !maps_to_hide.contains(&s) {
                 maps_to_hide.push(s);

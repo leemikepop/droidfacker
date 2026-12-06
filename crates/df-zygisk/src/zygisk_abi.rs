@@ -123,6 +123,13 @@ struct ActiveRuntime {
     is_arm_guest: bool,
 }
 
+#[repr(C)]
+struct JniNativeMethod {
+    name: *const c_char,
+    signature: *const c_char,
+    fn_ptr: *mut c_void,
+}
+
 static ACTIVE_RUNTIME: OnceLock<ActiveRuntime> = OnceLock::new();
 static ORIG_UNAME: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIG_SYSCALL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -134,6 +141,9 @@ static LOADER_DLOPEN: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static LOADER_ANDROID_DLOPEN_EXT: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static NLOADER_CALLER_ADDR: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static TRANS_CALLER_ADDR: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static ORIG_JNI_GLES20_GET_STRING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static ORIG_JNI_GLES10_GET_STRING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static ORIG_JNI_GLIMPL_GET_STRING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 /// Companion handler (runs as root inside Zygisk companion daemon).
 #[no_mangle]
@@ -334,6 +344,10 @@ unsafe extern "C" fn post_app_specialize(
     }
 
     if need_gpu {
+        // Hook Java GLES20/GLES10/GLImpl.glGetString via official Zygisk JNI hook API
+        // (zero inline hooks, zero libc.so hooks, catches Java off-screen EGL pbuffer probes).
+        install_gles_jni_hooks(state.api, state.env);
+
         pending_plt.push((
             is_android_runtime_lib,
             "glGetString",
@@ -365,41 +379,52 @@ unsafe extern "C" fn post_app_specialize(
             gpu::hooks::orig_vk_gipa(),
         ));
 
-        // Resolve Bionic's __loader_* symbols for namespace-safe late app `.so` GOT hooking.
-        if init_bionic_loader_hooks() {
+        // Resolve Bionic's __loader_* symbols (checking libdl_android.so / ld-android.so too)
+        // for namespace-safe late app `.so` GOT hooking.
+        let (has_dlopen, has_dlopen_ext) = init_bionic_loader_hooks();
+        if has_dlopen || has_dlopen_ext {
             let nl_caller = find_lib_exec_addr(is_nativeloader_lib);
             if !nl_caller.is_null() {
                 NLOADER_CALLER_ADDR.store(nl_caller as *mut c_void, Ordering::Release);
-                pending_plt.push((
-                    is_nativeloader_lib,
-                    "dlopen",
-                    hooked_nloader_dlopen as *mut c_void,
-                    &ORIG_NLOADER_DLOPEN,
-                ));
-                pending_plt.push((
-                    is_nativeloader_lib,
-                    "android_dlopen_ext",
-                    hooked_nloader_android_dlopen_ext as *mut c_void,
-                    &ORIG_NLOADER_DLOPEN_EXT,
-                ));
+                if has_dlopen {
+                    pending_plt.push((
+                        is_nativeloader_lib,
+                        "dlopen",
+                        hooked_nloader_dlopen as *mut c_void,
+                        &ORIG_NLOADER_DLOPEN,
+                    ));
+                }
+                if has_dlopen_ext {
+                    pending_plt.push((
+                        is_nativeloader_lib,
+                        "android_dlopen_ext",
+                        hooked_nloader_android_dlopen_ext as *mut c_void,
+                        &ORIG_NLOADER_DLOPEN_EXT,
+                    ));
+                }
             }
             // Translator libraries may be hidden from /proc/self/maps by SUSFS; patch via elf_got.
             let tr_caller = find_lib_exec_addr(is_translator_lib);
             if !tr_caller.is_null() {
                 TRANS_CALLER_ADDR.store(tr_caller as *mut c_void, Ordering::Release);
-                let tr_targets = [
-                    GotPatchTarget {
+                let mut tr_targets = Vec::new();
+                if has_dlopen {
+                    tr_targets.push(GotPatchTarget {
                         symbol: "dlopen",
                         replacement: hooked_trans_dlopen as *mut c_void,
                         original_out: &ORIG_TRANS_DLOPEN,
-                    },
-                    GotPatchTarget {
+                    });
+                }
+                if has_dlopen_ext {
+                    tr_targets.push(GotPatchTarget {
                         symbol: "android_dlopen_ext",
                         replacement: hooked_trans_android_dlopen_ext as *mut c_void,
                         original_out: &ORIG_TRANS_DLOPEN_EXT,
-                    },
-                ];
-                let _ = patch_loaded_libs(is_translator_lib, &tr_targets);
+                    });
+                }
+                if !tr_targets.is_empty() {
+                    let _ = patch_loaded_libs(is_translator_lib, &tr_targets);
+                }
             }
         }
 
@@ -412,12 +437,110 @@ unsafe extern "C" fn post_app_specialize(
     }
 }
 
+unsafe fn install_gles_jni_hooks(api: *mut ApiTable, env: JniEnv) {
+    if env.is_null() {
+        return;
+    }
+    let Some(hook_jni) = (*api).hook_jni_native_methods else {
+        return;
+    };
+    let m_name = CString::new("glGetString").unwrap();
+    let m_sig = CString::new("(I)Ljava/lang/String;").unwrap();
+
+    let entries: [(&str, *mut c_void, &'static AtomicPtr<c_void>); 3] = [
+        (
+            "android/opengl/GLES20",
+            hooked_jni_gles20_gl_get_string as *mut c_void,
+            &ORIG_JNI_GLES20_GET_STRING,
+        ),
+        (
+            "android/opengl/GLES10",
+            hooked_jni_gles10_gl_get_string as *mut c_void,
+            &ORIG_JNI_GLES10_GET_STRING,
+        ),
+        (
+            "com/google/android/gles_jni/GLImpl",
+            hooked_jni_glimpl_gl_get_string as *mut c_void,
+            &ORIG_JNI_GLIMPL_GET_STRING,
+        ),
+    ];
+
+    for (cls_name, hook_fn, orig_atom) in entries {
+        if let Ok(c_cls) = CString::new(cls_name) {
+            let mut method = JniNativeMethod {
+                name: m_name.as_ptr(),
+                signature: m_sig.as_ptr(),
+                fn_ptr: hook_fn,
+            };
+            hook_jni(
+                env,
+                c_cls.as_ptr(),
+                (&mut method as *mut JniNativeMethod).cast::<c_void>(),
+                1,
+            );
+            let _ = jni_clear_if_exception(env);
+            if !method.fn_ptr.is_null() && method.fn_ptr != hook_fn {
+                orig_atom.store(method.fn_ptr, Ordering::Release);
+            }
+        }
+    }
+}
+
+unsafe fn jni_gles_gl_get_string_common(
+    env: JniEnv,
+    cls_or_obj: Jobject,
+    name: Jint,
+    orig_atom: &AtomicPtr<c_void>,
+) -> Jstring {
+    if let Some(spoofed) = gpu::hooks::gles_override_cstr(name as u32) {
+        if !env.is_null() {
+            let new_string_utf: unsafe extern "C" fn(JniEnv, *const c_char) -> Jstring =
+                std::mem::transmute(jni_slot(env, JNI_NEW_STRING_UTF));
+            let jstr = new_string_utf(env, spoofed.as_ptr());
+            if !jstr.is_null() && !jni_clear_if_exception(env) {
+                return jstr;
+            }
+        }
+    }
+    let orig_ptr = orig_atom.load(Ordering::Acquire);
+    if !orig_ptr.is_null() {
+        let orig: unsafe extern "C" fn(JniEnv, Jobject, Jint) -> Jstring =
+            std::mem::transmute(orig_ptr);
+        return orig(env, cls_or_obj, name);
+    }
+    ptr::null_mut()
+}
+
+unsafe extern "C" fn hooked_jni_gles20_gl_get_string(
+    env: JniEnv,
+    cls: Jobject,
+    name: Jint,
+) -> Jstring {
+    jni_gles_gl_get_string_common(env, cls, name, &ORIG_JNI_GLES20_GET_STRING)
+}
+
+unsafe extern "C" fn hooked_jni_gles10_gl_get_string(
+    env: JniEnv,
+    cls: Jobject,
+    name: Jint,
+) -> Jstring {
+    jni_gles_gl_get_string_common(env, cls, name, &ORIG_JNI_GLES10_GET_STRING)
+}
+
+unsafe extern "C" fn hooked_jni_glimpl_gl_get_string(
+    env: JniEnv,
+    obj: Jobject,
+    name: Jint,
+) -> Jstring {
+    jni_gles_gl_get_string_common(env, obj, name, &ORIG_JNI_GLIMPL_GET_STRING)
+}
+
 fn is_sensor_lib(path: &str) -> bool {
     path.ends_with("/libsensor.so")
 }
 
 fn is_android_runtime_lib(path: &str) -> bool {
-    path.ends_with("/libandroid_runtime.so")
+    path.ends_with("/libandroid_runtime.so") || path.ends_with("/libandroid_graphics.so")
 }
 
 fn is_nativeloader_lib(path: &str) -> bool {
@@ -431,17 +554,18 @@ fn is_translator_lib(path: &str) -> bool {
     path.contains("libndk_translation") || path.contains("libhoudini")
 }
 
-unsafe fn init_bionic_loader_hooks() -> bool {
+unsafe fn init_bionic_loader_hooks() -> (bool, bool) {
     let s_dlopen = CString::new("__loader_dlopen").unwrap();
     let s_dlopen_ext = CString::new("__loader_android_dlopen_ext").unwrap();
-    let p_dlopen = libc::dlsym(libc::RTLD_DEFAULT, s_dlopen.as_ptr());
-    let p_dlopen_ext = libc::dlsym(libc::RTLD_DEFAULT, s_dlopen_ext.as_ptr());
-    if p_dlopen.is_null() || p_dlopen_ext.is_null() {
-        return false;
+    let p_dlopen = gpu::hooks::resolve_bionic_loader_symbol(s_dlopen.as_ptr());
+    let p_dlopen_ext = gpu::hooks::resolve_bionic_loader_symbol(s_dlopen_ext.as_ptr());
+    if !p_dlopen.is_null() {
+        LOADER_DLOPEN.store(p_dlopen, Ordering::Release);
     }
-    LOADER_DLOPEN.store(p_dlopen, Ordering::Release);
-    LOADER_ANDROID_DLOPEN_EXT.store(p_dlopen_ext, Ordering::Release);
-    true
+    if !p_dlopen_ext.is_null() {
+        LOADER_ANDROID_DLOPEN_EXT.store(p_dlopen_ext, Ordering::Release);
+    }
+    (!p_dlopen.is_null(), !p_dlopen_ext.is_null())
 }
 
 /// Registers and commits PLT hooks via Zygisk's `ApiTable` while keeping all `old_fn` out-slots
