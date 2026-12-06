@@ -8,6 +8,7 @@ pub use schema::{
     SocInfo,
 };
 pub use validate::{
-    expand_boot_props, expand_late_abi_props, expand_system_build_prop_overrides, validate_profile,
-    CoherenceIssue, PropMutations, ValidationReport,
+    expand_boot_props, expand_late_abi_props, expand_late_emu_cleanup_props,
+    expand_system_build_prop_overrides, validate_profile, CoherenceIssue, PropMutations,
+    ValidationReport,
 };

@@ -304,6 +304,7 @@ pub fn expand_boot_props(profile: &Profile, include_abi: bool) -> PropMutations 
     set.insert("ro.product.name".into(), b.product.clone());
     set.insert("ro.product.board".into(), b.board.clone());
     set.insert("ro.hardware".into(), b.hardware.clone());
+    set.insert("ro.boot.hardware".into(), b.hardware.clone());
 
     // Partition product properties (init derives ro.product.* from these)
     for ns in ["system", "system_ext", "product", "vendor", "odm"] {
@@ -446,6 +447,19 @@ pub fn expand_late_abi_props(profile: &Profile) -> PropMutations {
     m
 }
 
+/// Emulator-specific QEMU properties cleaned in `service` (after `sys.boot_completed=1`)
+/// so early-boot HALs and host-GPU transport properties (`ro.boot.qemu.gltransport*`,
+/// `ro.kernel.qemu.gles`) remain intact while apps never observe direct QEMU guest tokens.
+pub fn expand_late_emu_cleanup_props(profile: &Profile) -> PropMutations {
+    let mut m = PropMutations::default();
+    m.set
+        .insert("ro.boot.hardware".into(), profile.build.hardware.clone());
+    m.delete.push("ro.boot.qemu".into());
+    m.delete.push("ro.boot.qemu.avd_name".into());
+    m.delete.push("ro.kernel.qemu".into());
+    m
+}
+
 /// Key-value pairs that `/system/build.prop` must match so `system_buildprop_vs_runtime` stays silent.
 pub fn expand_system_build_prop_overrides(profile: &Profile) -> BTreeMap<String, String> {
     let b = &profile.build;
@@ -556,7 +570,14 @@ mod tests {
             m.set.get("ro.system.build.fingerprint").map(String::as_str),
             Some("google/generic_system_google/generic:16/BP2A.250605.031.A2/13578606:user/release-keys")
         );
+        assert_eq!(m.set.get("ro.boot.hardware").map(String::as_str), Some("panther"));
         assert_eq!(m.set.get("ro.dalvik.vm.native.bridge").map(String::as_str), Some("0"));
         assert!(m.delete.contains(&"ro.dalvik.vm.isa.arm64".to_string()));
+
+        let emu = expand_late_emu_cleanup_props(&prof);
+        assert_eq!(emu.set.get("ro.boot.hardware").map(String::as_str), Some("panther"));
+        assert!(emu.delete.contains(&"ro.boot.qemu".to_string()));
+        assert!(emu.delete.contains(&"ro.boot.qemu.avd_name".to_string()));
+        assert!(emu.delete.contains(&"ro.kernel.qemu".to_string()));
     }
 }

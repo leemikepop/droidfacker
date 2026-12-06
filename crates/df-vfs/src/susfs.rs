@@ -24,6 +24,20 @@ pub const TRANSLATOR_PATHS: &[&str] = &[
     "/system/lib/libhoudini.so",
 ];
 
+pub const EMULATOR_HAL_MAP_PATHS: &[&str] = &[
+    "/vendor/lib64/hw/android.hardware.graphics.mapper@3.0-impl-ranchu.so",
+    "/vendor/lib64/hw/android.hardware.graphics.mapper@4.0-impl-ranchu.so",
+    "/vendor/lib64/hw/gralloc.ranchu.so",
+    "/vendor/lib64/hw/gralloc.goldfish.so",
+    "/vendor/lib64/hw/vulkan.ranchu.so",
+    "/vendor/lib64/egl/libEGL_emulation.so",
+    "/vendor/lib64/egl/libGLESv2_emulation.so",
+    "/vendor/lib64/egl/libGLESv1_CM_emulation.so",
+    "/vendor/lib64/libOpenglSystemCommon.so",
+    "/vendor/lib64/libgoldfish_address_space.so",
+    "/vendor/lib64/libvulkan_enc.so",
+];
+
 // Supercall constants and ABI structs from susfs_abi.h (used on Android and ABI layout tests).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod abi {
@@ -396,12 +410,26 @@ pub fn apply_susfs_rules(cfg: &SusfsConfig) -> SusfsReport {
         }
     }
 
-    // 3. Hide native bridge translator file-backed maps on x86_64 AVDs
+    // 3. Hide native bridge translator & emulator vendor HAL file-backed maps
     let mut maps_to_hide: Vec<String> = cfg.extra_sus_maps.clone();
     if cfg.hide_translator_maps {
-        for p in TRANSLATOR_PATHS {
-            if Path::new(p).exists() {
-                maps_to_hide.push((*p).to_string());
+        for p in TRANSLATOR_PATHS.iter().chain(EMULATOR_HAL_MAP_PATHS.iter()) {
+            let s = (*p).to_string();
+            if Path::new(p).exists() && !maps_to_hide.contains(&s) {
+                maps_to_hide.push(s);
+            }
+        }
+        // Also discover any versioned *ranchu*.so / *goldfish*.so mapper/HAL libs under /vendor/lib64/hw
+        if let Ok(rd) = fs::read_dir("/vendor/lib64/hw") {
+            for entry in rd.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.ends_with(".so") && (name.contains("ranchu") || name.contains("goldfish")) {
+                    let s = path.display().to_string();
+                    if !maps_to_hide.contains(&s) {
+                        maps_to_hide.push(s);
+                    }
+                }
             }
         }
     }
