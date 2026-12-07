@@ -2,7 +2,137 @@
 
 Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every-change-and-measured-fact)). Newest first.
 
+## 2026-12-07
+
+### Expandable profile accordion & Magisk-style Target App picker with native KernelSU icons
+
+- **What:** Improved the Profiles and Zygisk Target App UX in `module/webroot/` (branch `feat/susfs-manager-webui`):
+  - **Expandable Device Profiles (`index.html`, `style.css`, `app.js`, `i18n.js`)**:
+    - Replaced the cramped multi-column profile grid with a clean single-column expandable accordion list:
+      collapsed rows show Model, Profile ID, Active badge, SoC/GPU summary, SDK compatibility pill, and
+      chevron; expanding reveals the 6-cell hardware spec grid, full build fingerprint, coherence issues,
+      and localized Select Profile action (active profile expanded by default).
+  - **Magisk-style Target App Picker (`ksu.js`, `index.html`, `style.css`, `app.js`, `i18n.js`)**:
+    - Added `listInstalledApps()` using KernelSU's native `ksu.listUserPackages()`, `ksu.listSystemPackages()`,
+      and chunked `ksu.getPackagesInfo()` with automatic fallback to `pm list packages -3/-s` over `ksu.exec`,
+      plus realistic Preview Mode apps.
+    - Renders lazy-loaded native `ksu://icon/<pkg>` app icons with colorful monogram fallbacks, live search,
+      "Show system apps" switch (off by default), "Target all user apps (`*`)" switch, checked-apps-first
+      sorting, collapsible manual package input, and an inline scope callout explaining which spoofs apply
+      per-app (`df-zygisk`) vs system-wide.
+  - **Intuitive scope-based Spoof navigation (`index.html`, `i18n.js`)**:
+    - Renamed the 3 Spoof sub-tabs and Home Bento tile from mechanism-centric labels to goal/scope-centric
+      labels: `Profiles / System-Wide / Per-App` (`裝置檔 / 全系統偽裝 / App 偽裝`) with clear section headers
+      (`Per-App Runtime Spoofing (Zygisk v4)` & `Apps to Spoof` / `生效 App 清單`).
+- **Why:** Keep device profile cards scannable as profile metadata grows, make Zygisk per-app scope
+  self-explanatory, and let users toggle target apps visually with app names and icons like Magisk/KernelSU.
+- **Where:** `module/webroot/{index.html,style.css,ksu.js,i18n.js,app.js}`, `CHANGELOG.md`.
+  Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `node --check` on all 4 JS modules → `JS_SYNTAX_OK`.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    repacked `dist/droidfacker-v0.1.0.zip` (1,732,893 bytes).
+
+### Material 3 Expressive structured WebUI redesign, Zygisk `.so` map scanner, and `/sdcard` 3-view expander
+
+- **What:** Redesigned `module/webroot/` into a structured, mobile-first Material 3 Expressive WebUI and
+  added real-world SUSFS convenience tools (branch `feat/susfs-manager-webui`):
+  - **Backend (`crates/df-vfs/src/susfs_rules.rs`, `crates/df-cli/src/{susfs_cmd,main}.rs`)**:
+    - Added `expand_sdcard_views()` and `--expand-sdcard` on `droidfackerd susfs add` to automatically expand
+      `/sdcard/...`, `/storage/emulated/0/...`, and `/data/media/0/...` mount views for `add_sus_path*` rules.
+    - Added `scan_zygisk_module_maps()` and `droidfackerd susfs scan-zygisk-maps [--save] [--apply]` to
+      discover installed Zygisk runtime libraries (`zygisksu/lib64/lib{zygisk,payload,zn_loader}.so`) and
+      third-party module `zygisk/*.so` payloads for one-click `add_sus_map` hiding.
+    - Exposed `/data/adb/modules/susfs_guard_lkm_avd/load.log` as `susfs_load_log` in `droidfackerd logs`.
+  - **WebUI (`module/webroot/{index.html,style.css,app.js,susfs_ui.js,i18n.js,ksu.js}`)**:
+    - Rebuilt visual system around Material 3 Expressive tonal surfaces (layered gray/blue containers, no noisy
+      borders), 64dp sticky app bar, 4-destination Bottom Navigation Bar (**Home**, **Spoof**, **SUSFS**,
+      **Diagnostics**), 2×2 Home Bento status tiles, Segmented Control sub-views, real M3 pill Switches,
+      interactive Target Package chip manager, and mobile-anchored Bottom Sheet modals.
+    - Organized the **SUSFS** page into dedicated segmented sub-views (`Paths`, `Maps`, `Kstat & Redirect`,
+      `Kernel & LKM`) with the one-click Zygisk `.so` scanner sheet and `/sdcard` 3-view toggle, plus full
+      EN / 繁體中文 i18n and interactive offline Preview Mode.
+- **Why:** Deliver a clean, structured, one-handed mobile WebUI experience (comparable to modern M3 Expressive
+  root toolboxes) and streamline the most common real-device SUSFS workflows (`add_sus_map` for Zygisk `.so`
+  and 3-view `/sdcard` path hiding).
+- **Where:** `crates/df-vfs/src/{lib,susfs_rules}.rs`, `crates/df-cli/src/{main,susfs_cmd}.rs`,
+  `module/webroot/{index.html,style.css,app.js,susfs_ui.js,i18n.js,ksu.js}`, `CHANGELOG.md`.
+  Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `node --check` on all 4 WebUI JS modules → `JS_SYNTAX_OK`.
+  - `cargo test --workspace --offline` → 40/40 passed (including `expands_sdcard_three_mount_views_and_scans_zygisk_maps`).
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    packed `dist/droidfacker-v0.1.0.zip` (1,727,687 bytes).
+  - Live throwaway API 36.0 AVD (`Zygisk-Next 1.5.3` + `droidfacker-v0.1.0.zip`, deleted cleanly after run):
+    - `susfs add --rule "add_sus_path_loop /sdcard/df_sd_test" --apply --expand-sdcard` → added & applied all
+      3 storage views (`errno: 0`).
+    - `susfs scan-zygisk-maps --save --apply` → discovered & applied all 3 Zygisk-Next libs (`libpayload.so`,
+      `libzn_loader.so`, `libzygisk.so`, `3/3 applied live`).
+  - Live API 35 x86_64 AVD (with `susfs_guard_lkm_avd v3.4.2-111-g4d58e755`): verified `boot.d`
+    `50-droidfacker.sh` ran in `post-fs-data` (`exit 0`), `audit --summary` 327/327 clean, and Duck Detector
+    latest report (`20261207_131700`) cleared `Graphics renderer` (`Clean`) and `droidfacker/zygisk/x86_64.so`
+    (`0` mentions across full report).
+
 ## 2026-12-06
+
+### Dual-architecture SUSFS rule manager (`df-vfs` + `droidfackerd susfs` + WebUI SUSFS tab & EN/繁中 i18n)
+
+- **What:** Integrated a complete dual-architecture (`arm64-v8a` + `x86_64`) SUSFS rule manager into
+  `droidfacker` aligned with `avd-kernelsu-x86_64`'s `docs/susfs-interface.md` and `susfs-gui-handoff/PLAN.md`
+  (branch `feat/susfs-manager-webui`):
+  - **Native SUSFS v2.3.0 supercalls (`crates/df-vfs/src/susfs.rs`)**:
+    - Added `susfs_add_sus_path_loop` (`0x55553`), `susfs_add_sus_kstat_statically` (`0x55572`, with LP64 ABI
+      layout tests matching `st_susfs_sus_kstat`), `susfs_enable_log` (`0x555a0`),
+      `susfs_set_cmdline_or_bootconfig_file` (`0x555b0`), and `susfs_enable_avc_log_spoofing` (`0x60010`), plus
+      `realpath` canonicalization in `susfs_add_sus_path`.
+    - Enriched `SusfsStatus` with `lkm_module_loaded`, `module_card_description`, and `boot_hook_dir_exists`.
+  - **Safe rules engine, `/proc/susfs_*` parser & reconciler (`crates/df-vfs/src/susfs_rules.rs`)**:
+    - Implemented zero-`eval` quoted rule tokenizer + strict command whitelist parser supporting `#off` disabled
+      rules, 255-byte path limits, `uid_scheme` `0..=4`, and atomic `0600` writes to
+      `/data/adb/droidfacker/susfs.rules`.
+    - Implemented `/proc/susfs_{path,map,kstat,open_redirect,enable_log,avc_spoof,hide_mounts,hide_modules}`
+      and `/sys/module/susfs_guard_lkm/parameters/mount_stat` parsers, Linux `(major << 20) | minor` `stat(2)`
+      matching for `/proc/susfs_map`, live `del` writers, and `susfs-apply.log` structured recording.
+    - Implemented progressive-enhancement reconciliation supporting both **ARM64 / upstream kernel SUSFS**
+      (supercall-only mode with full editing, live apply, boot auto-apply, and honest reboot-to-undo messaging)
+      and **`susfs_guard_lkm` LKM** (live kernel listing, 4-source classification: `user` / `droidfacker`
+      built-in / `external` unsaved / `susfs_ours` protected, instant live `del`, and LKM advanced controls).
+  - **CLI & boot hooks (`crates/df-cli/src/{susfs_cmd,main}.rs`, `module/{customize,uninstall,susfs-boot-hook}.sh`, `scripts/build.py`)**:
+    - Added `droidfackerd susfs <inspect|apply|add|toggle|delete|delete-live|adopt|set-raw|setting|advanced|apply-preset>`
+      JSON subcommands and `susfs_apply_log` to `droidfackerd logs`.
+    - Installed `/data/adb/susfs_guard_lkm_avd/boot.d/50-droidfacker.sh` via `customize.sh` (removed cleanly by
+      `uninstall.sh`) plus per-boot idempotent fallback application in `apply-late` so ARM64 devices without
+      `susfs_guard_lkm_avd` also auto-apply `susfs.rules` on every boot.
+  - **WebUI SUSFS tab & EN / 繁體中文 i18n (`module/webroot/{i18n,susfs_ui,ksu,app}.js`, `index.html`, `style.css`)**:
+    - Added zero-dependency 5th tab (`SUSFS`) with capability pills, progressive ARM64/x86_64 banners, category
+      filters, built-in & `[ours]` toggles, quick live settings (`hide_mounts`, `enable_log`, `avc_spoof`,
+      `uname`, `bootconfig` with non-reversible warning + `/proc/bootconfig` preview), Add Rule modal, Presets
+      modal, validated Raw Rules editor modal, LKM advanced controls, interactive offline Preview Mode mocks,
+      and topbar `EN / 繁中` language switcher.
+- **Why:** Provide a single, zero-dependency, dual-architecture (`arm64-v8a` + `x86_64`) WebUI and CLI for
+  managing SUSFS rules without shell-eval fragility or GPL-3/external dependencies.
+- **Where:** `crates/df-vfs/Cargo.toml`, `crates/df-vfs/src/{lib,susfs,susfs_rules}.rs`,
+  `crates/df-cli/src/{main,susfs_cmd}.rs`, `module/{customize,uninstall,susfs-boot-hook}.sh`,
+  `module/webroot/{index.html,style.css,i18n.js,ksu.js,susfs_ui.js,app.js}`, `scripts/build.py`,
+  `docs/notes/environment.md`, `CHANGELOG.md`. Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `cargo test --workspace --offline` → 39/39 passed (including ABI layout, tokenizer injection rejection,
+    `/proc/susfs_*` parsing, ARM64 + LKM reconciliation, base64, and CLI subcommand tests).
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `node --check` on all 4 WebUI JS modules → `JS_SYNTAX_OK`.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned
+    (`PT_LOAD p_align=[0x4000, ...]`), packed `dist/droidfacker-v0.1.0.zip` (1,705,360 bytes).
+  - Live throwaway API 36.0 AVD (`kernelsu-next-susfs` + `droidfacker-v0.1.0.zip`, deleted cleanly after run):
+    - Verified `boot.d/50-droidfacker.sh`, `uninstall.sh`, and WebUI assets installed cleanly.
+    - `susfs inspect` matched all 12 built-in `droidfacker` `add_sus_map` entries by `(ino, dev)` with zero
+      duplicates and parsed all 7 SUSFS `[ours]` entries.
+    - Verified live `add` (`add_sus_path` + `add_sus_path_loop`), `toggle` disable/enable with instant
+      `/proc/susfs_path` removal, `setting` (`avc_spoof`), `set-raw` shell-injection rejection, `advanced`
+      `hide_mounts` add/del, external `ksu_susfs` rule detection + `delete-live`, cold-reboot auto-apply
+      persistence (`3/3 succeeded, 0 failed`), and `audit --summary` (**353/353 clean**).
+- **Follow-ups:** Re-verify `boot.d` trigger timing once `avd-kernelsu-x86_64` merges Stage 0 (`load.sh`
+  `boot.d` support) into a release.
 
 ### SUSFS self-map hiding & complete Java/native GLES `glGetString` hooking
 
