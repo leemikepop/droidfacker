@@ -7,6 +7,106 @@ export function hasKsuBridge() {
   return typeof window !== "undefined" && typeof window.ksu?.exec === "function";
 }
 
+export function getAppIconUrl(pkg) {
+  if (!hasKsuBridge()) return null;
+  return `ksu://icon/${encodeURIComponent(pkg)}`;
+}
+
+function parseKsuJson(raw, fallback = []) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+const MOCK_INSTALLED_APPS = [
+  { packageName: "com.eltavine.duckdetector", appLabel: "Duck Detector", isSystem: false, versionName: "1.4.2" },
+  { packageName: "io.leemikepop.droidtells", appLabel: "DroidTells", isSystem: false, versionName: "0.1.0" },
+  { packageName: "io.leemikepop.droidtells.armonly", appLabel: "DroidTells (armOnly)", isSystem: false, versionName: "0.1.0" },
+  { packageName: "com.android.chrome", appLabel: "Chrome", isSystem: false, versionName: "131.0" },
+  { packageName: "org.telegram.messenger", appLabel: "Telegram", isSystem: false, versionName: "11.5" },
+  { packageName: "com.android.settings", appLabel: "Settings", isSystem: true, versionName: "16" },
+  { packageName: "com.google.android.gms", appLabel: "Google Play services", isSystem: true, versionName: "25.40" },
+  { packageName: "com.android.vending", appLabel: "Google Play Store", isSystem: true, versionName: "44.1" },
+  { packageName: "com.android.systemui", appLabel: "System UI", isSystem: true, versionName: "16" },
+];
+
+/**
+ * Lists installed Android packages with app labels and system flags.
+ * Prefers native KernelSU WebUI APIs (`ksu.listUserPackages`, `ksu.listSystemPackages`,
+ * `ksu.getPackagesInfo`), falling back gracefully to `pm list packages` over `ksu.exec`.
+ */
+export async function listInstalledApps({ includeSystem = false } = {}) {
+  if (!hasKsuBridge()) {
+    return MOCK_INSTALLED_APPS.filter((a) => includeSystem || !a.isSystem);
+  }
+
+  const ksu = window.ksu;
+  const userSet = new Set();
+  const sysSet = new Set();
+
+  if (typeof ksu.listUserPackages === "function") {
+    for (const p of parseKsuJson(ksu.listUserPackages())) userSet.add(p);
+    if (includeSystem && typeof ksu.listSystemPackages === "function") {
+      for (const p of parseKsuJson(ksu.listSystemPackages())) sysSet.add(p);
+    }
+  } else {
+    const uRes = await execRoot("pm list packages -3 2>/dev/null");
+    for (const line of uRes.stdout.split(/\r?\n/)) {
+      const m = line.trim().match(/^package:(.+)$/);
+      if (m) userSet.add(m[1].trim());
+    }
+    if (includeSystem) {
+      const sRes = await execRoot("pm list packages -s 2>/dev/null");
+      for (const line of sRes.stdout.split(/\r?\n/)) {
+        const m = line.trim().match(/^package:(.+)$/);
+        if (m) sysSet.add(m[1].trim());
+      }
+    }
+  }
+
+  const allPkgs = Array.from(new Set([...userSet, ...sysSet]));
+  const infoMap = new Map();
+
+  if (typeof ksu.getPackagesInfo === "function" && allPkgs.length > 0) {
+    // Batch in chunks of 60 so large system app lists stay fast and within WebView bridge limits.
+    for (let i = 0; i < allPkgs.length; i += 60) {
+      const slice = allPkgs.slice(i, i + 60);
+      try {
+        const infos = parseKsuJson(ksu.getPackagesInfo(JSON.stringify(slice)));
+        for (const item of infos) {
+          const name = item?.packageName;
+          if (!name) continue;
+          infoMap.set(name, {
+            packageName: name,
+            appLabel: item.appLabel || item.label || name,
+            versionName: item.versionName || "",
+            isSystem: typeof item.isSystem === "boolean" ? item.isSystem : sysSet.has(name) && !userSet.has(name),
+          });
+        }
+      } catch {
+        // Ignore partial chunk failures; fallback entries are created below.
+      }
+    }
+  }
+
+  return allPkgs.map((pkg) => {
+    const info = infoMap.get(pkg);
+    if (info) return info;
+    return {
+      packageName: pkg,
+      appLabel: pkg,
+      versionName: "",
+      isSystem: sysSet.has(pkg) && !userSet.has(pkg),
+    };
+  });
+}
+
 function shellQuote(arg) {
   return `'${String(arg).replace(/'/g, "'\\''")}'`;
 }

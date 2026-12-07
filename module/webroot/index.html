@@ -115,7 +115,7 @@
             Coherent real-device TOML profiles verified against build_coherence v2 for the running Android SDK.
           </p>
         </article>
-        <div id="profiles-list" class="profile-grid"></div>
+        <div id="profiles-list" class="profile-accordion-list"></div>
       </div>
 
       <!-- Subview: System & VFS -->
@@ -219,14 +219,42 @@
           </label>
         </div>
 
-        <div class="section-label" data-i18n="lbl_target_pkgs">Target Packages</div>
+        <div class="section-label" data-i18n="lbl_target_pkgs">Target Applications (Zygisk Scope)</div>
         <article class="card">
-          <div id="pkg-chips" class="chip-row" style="margin-bottom: 0.75rem;"></div>
-          <div class="inline-form">
-            <input id="pkg-input" type="text" placeholder="com.example.app or *" spellcheck="false" autocomplete="off">
-            <button id="btn-pkg-add" type="button" class="btn btn-tonal" data-i18n="btn_add_short">Add</button>
+          <div class="banner is-info scope-box">
+            <strong data-i18n="scope_info_title">What applies to selected apps vs. system-wide?</strong>
+            <div class="scope-line" data-i18n="scope_info_perapp">Selected apps only (df-zygisk): GPU / Vulkan / GLES renderer spoofing, MEMS sensor noise, and ARM guest uname().machine. Unchecked apps immediately unload df-zygisk.</div>
+            <div class="scope-line" data-i18n="scope_info_global">Already system-wide (no selection needed): device properties &amp; fingerprint, /system/build.prop, SUSFS uname / /proc / maps, battery state, and one-shot Build.ABI JNI sync.</div>
           </div>
-          <p class="hint" data-i18n="pkg_hint">Changes refresh zygisk.json immediately and apply on the next launch of the target app.</p>
+
+          <label class="list-row" style="padding: 0.25rem 0 0.65rem; min-height: 48px;" for="app-wildcard-all">
+            <span class="list-body">
+              <span class="list-title" data-i18n="app_target_all_t">Target all user apps (*)</span>
+              <span class="list-desc" data-i18n="app_target_all_d">Keep df-zygisk active in every app process (uses '*' wildcard)</span>
+            </span>
+            <input id="app-wildcard-all" type="checkbox" role="switch" class="m3-switch">
+          </label>
+
+          <div class="app-picker-toolbar">
+            <input id="app-search" type="text" placeholder="Search app name or package..." spellcheck="false" autocomplete="off">
+            <span id="app-selected-pill" class="pill pill-info">0</span>
+          </div>
+
+          <label class="list-row" style="padding: 0.25rem 0 0.6rem; min-height: 44px;" for="app-show-system">
+            <span class="list-body"><span class="list-desc" data-i18n="app_show_sys_t">Show system apps</span></span>
+            <input id="app-show-system" type="checkbox" role="switch" class="m3-switch">
+          </label>
+
+          <div id="app-picker-list" class="app-list" aria-live="polite"></div>
+
+          <details class="details-box" style="margin-top: 0.75rem;">
+            <summary data-i18n="app_manual_summary">Add package manually (before install)</summary>
+            <div class="inline-form" style="margin-top: 0.5rem;">
+              <input id="pkg-input" type="text" placeholder="com.example.app" spellcheck="false" autocomplete="off">
+              <button id="btn-pkg-add" type="button" class="btn btn-tonal btn-sm" data-i18n="btn_add_short">Add</button>
+            </div>
+          </details>
+          <p class="hint" data-i18n="pkg_hint">Tap Save to refresh zygisk.json immediately (takes effect on next app launch).</p>
         </article>
 
         <div class="action-row">

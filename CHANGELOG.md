@@ -4,6 +4,31 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
 
 ## 2026-12-07
 
+### Expandable profile accordion & Magisk-style Target App picker with native KernelSU icons
+
+- **What:** Improved the Profiles and Zygisk Target App UX in `module/webroot/` (branch `feat/susfs-manager-webui`):
+  - **Expandable Device Profiles (`index.html`, `style.css`, `app.js`, `i18n.js`)**:
+    - Replaced the cramped multi-column profile grid with a clean single-column expandable accordion list:
+      collapsed rows show Model, Profile ID, Active badge, SoC/GPU summary, SDK compatibility pill, and
+      chevron; expanding reveals the 6-cell hardware spec grid, full build fingerprint, coherence issues,
+      and localized Select Profile action (active profile expanded by default).
+  - **Magisk-style Target App Picker (`ksu.js`, `index.html`, `style.css`, `app.js`, `i18n.js`)**:
+    - Added `listInstalledApps()` using KernelSU's native `ksu.listUserPackages()`, `ksu.listSystemPackages()`,
+      and chunked `ksu.getPackagesInfo()` with automatic fallback to `pm list packages -3/-s` over `ksu.exec`,
+      plus realistic Preview Mode apps.
+    - Renders lazy-loaded native `ksu://icon/<pkg>` app icons with colorful monogram fallbacks, live search,
+      "Show system apps" switch (off by default), "Target all user apps (`*`)" switch, checked-apps-first
+      sorting, collapsible manual package input, and an inline scope callout explaining which spoofs apply
+      per-app (`df-zygisk`) vs system-wide.
+- **Why:** Keep device profile cards scannable as profile metadata grows, make Zygisk per-app scope
+  self-explanatory, and let users toggle target apps visually with app names and icons like Magisk/KernelSU.
+- **Where:** `module/webroot/{index.html,style.css,ksu.js,i18n.js,app.js}`, `CHANGELOG.md`.
+  Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `node --check` on all 4 JS modules → `JS_SYNTAX_OK`.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    repacked `dist/droidfacker-v0.1.0.zip` (1,732,893 bytes).
+
 ### Material 3 Expressive structured WebUI redesign, Zygisk `.so` map scanner, and `/sdcard` 3-view expander
 
 - **What:** Redesigned `module/webroot/` into a structured, mobile-first Material 3 Expressive WebUI and
