@@ -64,7 +64,7 @@
           <span id="bento-susfs-sub" class="bento-sub">—</span>
         </button>
         <button type="button" class="bento-tile" data-jump-page="spoof" data-jump-seg="zygisk">
-          <span class="bento-label" data-i18n="bento_zygisk">Zygisk</span>
+          <span class="bento-label" data-i18n="bento_zygisk">Per-App</span>
           <span id="bento-zygisk-val" class="bento-val">—</span>
           <span id="bento-zygisk-sub" class="bento-sub">—</span>
         </button>
@@ -100,8 +100,8 @@
     <section id="page-spoof" class="page" role="tabpanel" aria-labelledby="nav-spoof" hidden>
       <div class="segmented" role="tablist" aria-label="Spoof sections" data-seg-group="spoof">
         <button type="button" class="seg-btn" role="tab" aria-selected="true" data-seg="profiles" data-i18n="seg_profiles">Profiles</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="system" data-i18n="seg_system">System &amp; VFS</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="zygisk" data-i18n="seg_zygisk">Zygisk &amp; Apps</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="system" data-i18n="seg_system">System-Wide</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="zygisk" data-i18n="seg_zygisk">Per-App</button>
       </div>
 
       <!-- Subview: Profiles -->
@@ -180,12 +180,12 @@
 
       <!-- Subview: Zygisk & Apps -->
       <div class="subview" data-subview="spoof:zygisk" hidden>
-        <div class="section-label" data-i18n="lbl_zygisk_hooks">Zygisk v4 Runtime Hooks (Zero Inline / Zero libc Hooks)</div>
+        <div class="section-label" data-i18n="lbl_zygisk_hooks">Per-App Runtime Spoofing (Zygisk v4 · Zero Inline / Zero libc)</div>
         <div class="list-group">
           <label class="list-row" for="cfg-zygisk-enabled">
             <span class="list-body">
-              <span class="list-title" data-i18n="cfg_zyg_en_t">Enable df-zygisk module</span>
-              <span class="list-desc" data-i18n="cfg_zyg_en_d">Non-targeted processes unload cleanly via OPTION_DLCLOSE</span>
+              <span class="list-title" data-i18n="cfg_zyg_en_t">Enable per-app runtime spoofing</span>
+              <span class="list-desc" data-i18n="cfg_zyg_en_d">Unchecked apps unload df-zygisk immediately via OPTION_DLCLOSE</span>
             </span>
             <input id="cfg-zygisk-enabled" type="checkbox" role="switch" class="m3-switch">
           </label>
@@ -219,7 +219,7 @@
           </label>
         </div>
 
-        <div class="section-label" data-i18n="lbl_target_pkgs">Target Applications (Zygisk Scope)</div>
+        <div class="section-label" data-i18n="lbl_target_pkgs">Apps to Spoof</div>
         <article class="card">
           <div class="banner is-info scope-box">
             <strong data-i18n="scope_info_title">What applies to selected apps vs. system-wide?</strong>

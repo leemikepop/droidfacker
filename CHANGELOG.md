@@ -20,6 +20,10 @@ Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every
       "Show system apps" switch (off by default), "Target all user apps (`*`)" switch, checked-apps-first
       sorting, collapsible manual package input, and an inline scope callout explaining which spoofs apply
       per-app (`df-zygisk`) vs system-wide.
+  - **Intuitive scope-based Spoof navigation (`index.html`, `i18n.js`)**:
+    - Renamed the 3 Spoof sub-tabs and Home Bento tile from mechanism-centric labels to goal/scope-centric
+      labels: `Profiles / System-Wide / Per-App` (`裝置檔 / 全系統偽裝 / App 偽裝`) with clear section headers
+      (`Per-App Runtime Spoofing (Zygisk v4)` & `Apps to Spoof` / `生效 App 清單`).
 - **Why:** Keep device profile cards scannable as profile metadata grows, make Zygisk per-app scope
   self-explanatory, and let users toggle target apps visually with app names and icons like Magisk/KernelSU.
 - **Where:** `module/webroot/{index.html,style.css,ksu.js,i18n.js,app.js}`, `CHANGELOG.md`.
