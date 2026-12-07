@@ -2,10 +2,10 @@
 
 use clap::Subcommand;
 use df_vfs::{
-    apply_rules_file, builtin_presets, execute_rule_cmd, format_errno, inspect_susfs_live,
-    parse_rule_command, parse_rules_content, proc_advanced_cmd, proc_delete_rule,
-    write_rules_atomic, SusfsRuleCmd, DEFAULT_PROC_STAGE_DIR, DEFAULT_SUSFS_APPLY_LOG_PATH,
-    DEFAULT_SUSFS_RULES_PATH,
+    apply_rules_file, builtin_presets, execute_rule_cmd, expand_sdcard_views, format_errno,
+    inspect_susfs_live, parse_rule_command, parse_rules_content, proc_advanced_cmd,
+    proc_delete_rule, scan_zygisk_module_maps, write_rules_atomic, SusfsRuleCmd,
+    DEFAULT_PROC_STAGE_DIR, DEFAULT_SUSFS_APPLY_LOG_PATH, DEFAULT_SUSFS_RULES_PATH,
 };
 use serde::Serialize;
 use std::fs;
@@ -30,6 +30,9 @@ pub enum SusfsAction {
         rule: String,
         #[arg(long)]
         apply: bool,
+        /// Expand /sdcard, /storage/emulated/0, and /data/media/0 views for path rules
+        #[arg(long)]
+        expand_sdcard: bool,
     },
     /// Enable or disable (#off) a rule by 1-based line number
     Toggle {
@@ -92,6 +95,15 @@ pub enum SusfsAction {
     ApplyPreset {
         #[arg(long)]
         id: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Scan installed Zygisk runtime/module .so files for add_sus_map hiding
+    ScanZygiskMaps {
+        /// Save discovered paths into susfs.rules (skipping duplicates)
+        #[arg(long)]
+        save: bool,
+        /// Apply newly added rules immediately
         #[arg(long)]
         apply: bool,
     },
@@ -337,49 +349,82 @@ where
             let val = serde_json::to_value(&report).map_err(|e| e.to_string())?;
             print_fn(json, &val, &human)
         }
-        SusfsAction::Add { rule, apply } => {
+        SusfsAction::Add {
+            rule,
+            apply,
+            expand_sdcard,
+        } => {
             let cmd = parse_rule_command(rule.trim())?;
-            let formatted = cmd.format_line();
-            let mut lines = read_lines(&rules_path);
-            lines.push(formatted.clone());
-            let new_line = lines.len();
-            write_lines(&rules_path, &lines)?;
+            let cmds_to_add: Vec<SusfsRuleCmd> = if expand_sdcard {
+                match &cmd {
+                    SusfsRuleCmd::AddSusPath { path } => expand_sdcard_views(path)
+                        .into_iter()
+                        .map(|p| SusfsRuleCmd::AddSusPath { path: p })
+                        .collect(),
+                    SusfsRuleCmd::AddSusPathLoop { path } => expand_sdcard_views(path)
+                        .into_iter()
+                        .map(|p| SusfsRuleCmd::AddSusPathLoop { path: p })
+                        .collect(),
+                    _ => vec![cmd.clone()],
+                }
+            } else {
+                vec![cmd.clone()]
+            };
 
-            let (applied, apply_errno, apply_error) = if apply {
+            let mut lines = read_lines(&rules_path);
+            let existing: std::collections::HashSet<String> =
+                lines.iter().map(|l| l.trim().to_string()).collect();
+            let mut added_lines = Vec::new();
+            for c in cmds_to_add {
+                let formatted = c.format_line();
+                if !existing.contains(&formatted) {
+                    lines.push(formatted);
+                    added_lines.push(lines.len());
+                }
+            }
+            if !added_lines.is_empty() {
+                write_lines(&rules_path, &lines)?;
+            }
+
+            let new_line = added_lines.first().copied();
+            let (applied, apply_errno, apply_error) = if apply && !added_lines.is_empty() {
                 let rep = apply_rules_file(
                     &rules_path,
                     &apply_log_path,
                     "manual",
-                    Some(&[new_line]),
+                    Some(&added_lines),
                 );
-                let item = rep.items.first();
+                let first_err = rep.items.iter().find(|i| !i.ok);
                 (
-                    item.is_some_and(|i| i.ok),
-                    item.map(|i| i.errno),
-                    item.and_then(|i| i.error_detail.clone()),
+                    rep.failed == 0 && rep.succeeded > 0,
+                    first_err.map(|i| i.errno).or(Some(0)),
+                    first_err.and_then(|i| i.error_detail.clone()),
                 )
             } else {
                 (false, None, None)
             };
 
+            let count = added_lines.len();
             let res = MutationResult {
                 ok: true,
                 action: "add".into(),
-                line_no: Some(new_line),
+                line_no: new_line,
                 applied,
                 apply_errno,
                 apply_error: apply_error.clone(),
                 live_undone: false,
                 reboot_required: false,
-                message: if apply && !applied {
+                message: if count == 0 {
+                    "Rule already exists in susfs.rules.".into()
+                } else if apply && !applied {
                     format!(
-                        "Saved rule at line {new_line}, but live apply returned {}",
+                        "Saved {count} rule(s), but live apply returned {}",
                         apply_error.unwrap_or_else(|| "error".into())
                     )
                 } else if applied {
-                    format!("Added and applied rule at line {new_line}.")
+                    format!("Added and applied {count} rule(s).")
                 } else {
-                    format!("Added rule at line {new_line}.")
+                    format!("Added {count} rule(s).")
                 },
             };
             let val = serde_json::to_value(&res).map_err(|e| e.to_string())?;
@@ -712,6 +757,56 @@ where
             };
             let val = serde_json::to_value(&res).map_err(|e| e.to_string())?;
             print_fn(json, &val, &res.message)
+        }
+        SusfsAction::ScanZygiskMaps { save, apply } => {
+            let discovered = scan_zygisk_module_maps(Path::new("/data/adb/modules"));
+            let mut lines = read_lines(&rules_path);
+            let existing: std::collections::HashSet<String> =
+                lines.iter().map(|l| l.trim().to_string()).collect();
+
+            let mut candidates = Vec::new();
+            let mut added_lines = Vec::new();
+            for path in &discovered {
+                let cmd = SusfsRuleCmd::AddSusMap { path: path.clone() };
+                let formatted = cmd.format_line();
+                let already_saved = existing.contains(&formatted);
+                candidates.push(serde_json::json!({
+                    "path": path,
+                    "rule": formatted,
+                    "already_saved": already_saved,
+                }));
+                if save && !already_saved {
+                    lines.push(formatted);
+                    added_lines.push(lines.len());
+                }
+            }
+            if save && !added_lines.is_empty() {
+                write_lines(&rules_path, &lines)?;
+            }
+            let mut applied_count = 0usize;
+            if save && apply && !added_lines.is_empty() {
+                let rep = apply_rules_file(
+                    &rules_path,
+                    &apply_log_path,
+                    "manual",
+                    Some(&added_lines),
+                );
+                applied_count = rep.succeeded;
+            }
+            let out = serde_json::json!({
+                "ok": true,
+                "discovered_count": discovered.len(),
+                "added_count": added_lines.len(),
+                "applied_count": applied_count,
+                "candidates": candidates,
+                "message": if save {
+                    format!("Saved {} new Zygisk map rule(s) ({} applied live).", added_lines.len(), applied_count)
+                } else {
+                    format!("Found {} Zygisk library map candidate(s).", discovered.len())
+                },
+            });
+            let human = out["message"].as_str().unwrap_or("scan complete").to_string();
+            print_fn(json, &out, &human)
         }
     }
 }

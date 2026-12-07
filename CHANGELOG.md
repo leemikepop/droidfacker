@@ -2,6 +2,49 @@
 
 Every committed change has an entry here (see [AGENTS.md](AGENTS.md#record-every-change-and-measured-fact)). Newest first.
 
+## 2026-12-07
+
+### Material 3 Expressive structured WebUI redesign, Zygisk `.so` map scanner, and `/sdcard` 3-view expander
+
+- **What:** Redesigned `module/webroot/` into a structured, mobile-first Material 3 Expressive WebUI and
+  added real-world SUSFS convenience tools (branch `feat/susfs-manager-webui`):
+  - **Backend (`crates/df-vfs/src/susfs_rules.rs`, `crates/df-cli/src/{susfs_cmd,main}.rs`)**:
+    - Added `expand_sdcard_views()` and `--expand-sdcard` on `droidfackerd susfs add` to automatically expand
+      `/sdcard/...`, `/storage/emulated/0/...`, and `/data/media/0/...` mount views for `add_sus_path*` rules.
+    - Added `scan_zygisk_module_maps()` and `droidfackerd susfs scan-zygisk-maps [--save] [--apply]` to
+      discover installed Zygisk runtime libraries (`zygisksu/lib64/lib{zygisk,payload,zn_loader}.so`) and
+      third-party module `zygisk/*.so` payloads for one-click `add_sus_map` hiding.
+    - Exposed `/data/adb/modules/susfs_guard_lkm_avd/load.log` as `susfs_load_log` in `droidfackerd logs`.
+  - **WebUI (`module/webroot/{index.html,style.css,app.js,susfs_ui.js,i18n.js,ksu.js}`)**:
+    - Rebuilt visual system around Material 3 Expressive tonal surfaces (layered gray/blue containers, no noisy
+      borders), 64dp sticky app bar, 4-destination Bottom Navigation Bar (**Home**, **Spoof**, **SUSFS**,
+      **Diagnostics**), 2×2 Home Bento status tiles, Segmented Control sub-views, real M3 pill Switches,
+      interactive Target Package chip manager, and mobile-anchored Bottom Sheet modals.
+    - Organized the **SUSFS** page into dedicated segmented sub-views (`Paths`, `Maps`, `Kstat & Redirect`,
+      `Kernel & LKM`) with the one-click Zygisk `.so` scanner sheet and `/sdcard` 3-view toggle, plus full
+      EN / 繁體中文 i18n and interactive offline Preview Mode.
+- **Why:** Deliver a clean, structured, one-handed mobile WebUI experience (comparable to modern M3 Expressive
+  root toolboxes) and streamline the most common real-device SUSFS workflows (`add_sus_map` for Zygisk `.so`
+  and 3-view `/sdcard` path hiding).
+- **Where:** `crates/df-vfs/src/{lib,susfs_rules}.rs`, `crates/df-cli/src/{main,susfs_cmd}.rs`,
+  `module/webroot/{index.html,style.css,app.js,susfs_ui.js,i18n.js,ksu.js}`, `CHANGELOG.md`.
+  Branch `feat/susfs-manager-webui`.
+- **Verified:**
+  - `node --check` on all 4 WebUI JS modules → `JS_SYNTAX_OK`.
+  - `cargo test --workspace --offline` → 40/40 passed (including `expands_sdcard_three_mount_views_and_scans_zygisk_maps`).
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warnings.
+  - `python scripts/build.py --offline` → 0 warnings (`arm64-v8a` + `x86_64`), all 4 ELFs 16 KB aligned,
+    packed `dist/droidfacker-v0.1.0.zip` (1,727,687 bytes).
+  - Live throwaway API 36.0 AVD (`Zygisk-Next 1.5.3` + `droidfacker-v0.1.0.zip`, deleted cleanly after run):
+    - `susfs add --rule "add_sus_path_loop /sdcard/df_sd_test" --apply --expand-sdcard` → added & applied all
+      3 storage views (`errno: 0`).
+    - `susfs scan-zygisk-maps --save --apply` → discovered & applied all 3 Zygisk-Next libs (`libpayload.so`,
+      `libzn_loader.so`, `libzygisk.so`, `3/3 applied live`).
+  - Live API 35 x86_64 AVD (with `susfs_guard_lkm_avd v3.4.2-111-g4d58e755`): verified `boot.d`
+    `50-droidfacker.sh` ran in `post-fs-data` (`exit 0`), `audit --summary` 327/327 clean, and Duck Detector
+    latest report (`20261207_131700`) cleared `Graphics renderer` (`Clean`) and `droidfacker/zygisk/x86_64.so`
+    (`0` mentions across full report).
+
 ## 2026-12-06
 
 ### Dual-architecture SUSFS rule manager (`df-vfs` + `droidfackerd susfs` + WebUI SUSFS tab & EN/繁中 i18n)

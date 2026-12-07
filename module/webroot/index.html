@@ -4,363 +4,553 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>droidfacker — Device Identity Console</title>
+  <title>droidfacker</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <a href="#main-content" class="visually-hidden">Skip to content</a>
 
-  <header class="topbar">
-    <div class="topbar-inner">
+  <header class="appbar">
+    <div class="appbar-inner">
       <div class="brand">
-        <h1>droidfacker</h1>
-        <span id="env-badge" class="pill pill-muted">Connecting...</span>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>droidfacker</h1>
+          <span id="env-sub" class="brand-sub">Connecting...</span>
+        </div>
       </div>
-      <div class="topbar-actions">
-        <button id="btn-lang" type="button" class="btn btn-secondary" data-i18n="lang_toggle">繁中</button>
-        <button id="btn-refresh" type="button" class="btn btn-secondary" data-i18n="btn_refresh">Refresh</button>
+      <div class="appbar-actions">
+        <button id="btn-lang" type="button" class="icon-pill" data-i18n="lang_toggle">繁中</button>
+        <button id="btn-refresh" type="button" class="icon-pill" aria-label="Refresh">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+          <span data-i18n="btn_refresh">Refresh</span>
+        </button>
       </div>
     </div>
-    <nav aria-label="Primary" class="tabs-bar">
-      <div role="tablist" aria-label="Sections" class="tablist">
-        <button id="tab-dashboard" role="tab" type="button" aria-selected="true" aria-controls="panel-dashboard" tabindex="0" data-i18n="tab_dashboard">Dashboard</button>
-        <button id="tab-profiles" role="tab" type="button" aria-selected="false" aria-controls="panel-profiles" tabindex="-1" data-i18n="tab_profiles">Profiles</button>
-        <button id="tab-settings" role="tab" type="button" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-i18n="tab_settings">Settings</button>
-        <button id="tab-susfs" role="tab" type="button" aria-selected="false" aria-controls="panel-susfs" tabindex="-1" data-i18n="tab_susfs">SUSFS</button>
-        <button id="tab-audit" role="tab" type="button" aria-selected="false" aria-controls="panel-audit" tabindex="-1" data-i18n="tab_audit">Audit &amp; Logs</button>
-      </div>
-    </nav>
   </header>
 
-  <div id="live-status" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-
   <main id="main-content" tabindex="-1">
-    <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" class="panel">
-      <div class="grid-two">
-        <article class="card">
-          <h2 data-i18n="sec_active_identity">Active Identity</h2>
-          <dl class="kv-list" id="identity-kv"></dl>
-        </article>
-        <article class="card">
-          <h2 data-i18n="sec_runtime_susfs">Runtime &amp; SUSFS</h2>
-          <dl class="kv-list" id="runtime-kv"></dl>
-          <div id="susfs-features" class="chip-row" aria-label="SUSFS enabled features"></div>
-        </article>
+    <!-- ==================== 1. HOME ==================== -->
+    <section id="page-home" class="page" role="tabpanel" aria-labelledby="nav-home">
+      <article class="hero-card">
+        <div class="hero-top">
+          <div>
+            <div class="hero-eyebrow" data-i18n="home_active_identity">Active Identity</div>
+            <h2 id="hero-model" class="hero-model">—</h2>
+          </div>
+          <span id="hero-env-pill" class="pill pill-muted">…</span>
+        </div>
+        <div id="hero-fingerprint" class="hero-fp">—</div>
+        <div id="hero-chips" class="chip-row"></div>
+      </article>
+
+      <div class="bento-grid">
+        <button type="button" class="bento-tile" data-jump-page="spoof" data-jump-seg="profiles">
+          <span class="bento-label" data-i18n="bento_profile">Profile</span>
+          <span id="bento-profile-val" class="bento-val">—</span>
+          <span id="bento-profile-sub" class="bento-sub">—</span>
+        </button>
+        <button type="button" class="bento-tile" data-jump-page="susfs">
+          <span class="bento-label" data-i18n="bento_susfs">SUSFS</span>
+          <span id="bento-susfs-val" class="bento-val">—</span>
+          <span id="bento-susfs-sub" class="bento-sub">—</span>
+        </button>
+        <button type="button" class="bento-tile" data-jump-page="spoof" data-jump-seg="zygisk">
+          <span class="bento-label" data-i18n="bento_zygisk">Zygisk</span>
+          <span id="bento-zygisk-val" class="bento-val">—</span>
+          <span id="bento-zygisk-sub" class="bento-sub">—</span>
+        </button>
+        <button type="button" class="bento-tile" data-jump-page="diag">
+          <span class="bento-label" data-i18n="bento_audit">Property Audit</span>
+          <span id="bento-audit-val" class="bento-val">—</span>
+          <span id="bento-audit-sub" class="bento-sub">—</span>
+        </button>
       </div>
 
       <article class="card">
-        <h2 data-i18n="sec_quick_actions">Quick Actions</h2>
+        <div class="card-head">
+          <h2 data-i18n="sec_quick_actions">Quick Actions</h2>
+        </div>
         <div class="action-row">
           <button id="btn-quick-audit" type="button" class="btn btn-primary" data-i18n="btn_quick_audit">Run Forensic Audit</button>
-          <button id="btn-apply-late" type="button" class="btn btn-secondary" data-i18n="btn_apply_late">Re-run Service Stage (apply-late)</button>
+          <button id="btn-apply-late" type="button" class="btn btn-tonal" data-i18n="btn_apply_late">Re-run Service Stage</button>
         </div>
-        <p class="hint">
-          Property mutations run in <code>post-fs-data</code> (pre-zygote) via pristine arena compaction.
-          Zygisk toggle updates take effect on the next app launch; profile or boot-stage changes require a cold reboot.
+        <p class="hint" data-i18n="home_timing_hint">
+          Property mutations run pre-zygote in post-fs-data via pristine arena compaction. Zygisk target changes take effect on next app launch; profile or boot changes require a cold restart.
         </p>
       </article>
-    </section>
 
-    <section id="panel-profiles" role="tabpanel" aria-labelledby="tab-profiles" class="panel" hidden>
       <article class="card">
         <div class="card-head">
-          <h2 data-i18n="sec_profiles">Device Profiles</h2>
-          <button id="btn-profile-auto" type="button" class="btn btn-secondary" data-i18n="btn_profile_auto">Use Auto (Match Live SDK)</button>
+          <h2 data-i18n="sec_susfs_features">SUSFS Kernel Features</h2>
         </div>
-        <p class="hint">
-          Profiles live in <code>/data/adb/droidfacker/profiles/*.toml</code> and are pre-flight checked against
-          <code>build_coherence v2</code> rules for the running Android SDK.
-        </p>
-        <div id="profiles-list" class="profile-grid"></div>
+        <div id="susfs-features" class="chip-row"></div>
       </article>
     </section>
 
-    <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="panel" hidden>
-      <form id="settings-form" class="stack" novalidate>
-        <fieldset class="card">
-          <legend>Boot, VFS &amp; SUSFS Controls</legend>
+    <!-- ==================== 2. SPOOF ==================== -->
+    <section id="page-spoof" class="page" role="tabpanel" aria-labelledby="nav-spoof" hidden>
+      <div class="segmented" role="tablist" aria-label="Spoof sections" data-seg-group="spoof">
+        <button type="button" class="seg-btn" role="tab" aria-selected="true" data-seg="profiles" data-i18n="seg_profiles">Profiles</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="system" data-i18n="seg_system">System &amp; VFS</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="zygisk" data-i18n="seg_zygisk">Zygisk &amp; Apps</button>
+      </div>
 
+      <!-- Subview: Profiles -->
+      <div class="subview" data-subview="spoof:profiles">
+        <article class="card">
+          <div class="card-head">
+            <h2 data-i18n="sec_profiles">Device Profiles</h2>
+            <button id="btn-profile-auto" type="button" class="btn btn-tonal btn-sm" data-i18n="btn_profile_auto">Auto Match SDK</button>
+          </div>
+          <p class="hint" data-i18n="profiles_hint">
+            Coherent real-device TOML profiles verified against build_coherence v2 for the running Android SDK.
+          </p>
+        </article>
+        <div id="profiles-list" class="profile-grid"></div>
+      </div>
+
+      <!-- Subview: System & VFS -->
+      <div class="subview" data-subview="spoof:system" hidden>
+        <div class="section-label" data-i18n="lbl_abi_mode">ABI &amp; Native-Bridge Strategy</div>
+        <article class="card">
           <div class="field">
-            <label for="cfg-abi-mode">ABI &amp; Native-Bridge Mode</label>
-            <span id="cfg-abi-mode-hint" class="field-hint"><code>auto</code> selects <code>hybrid</code> on x86_64 AVDs and <code>boot</code> on arm64-v8a.</span>
-            <select id="cfg-abi-mode" name="abi_mode" aria-describedby="cfg-abi-mode-hint">
-              <option value="auto">auto (Recommended)</option>
-              <option value="hybrid">hybrid (x86_64 post-zygote + JNI sync)</option>
-              <option value="boot">boot (arm64-v8a pre-zygote)</option>
-              <option value="off">off (leave ABI props untouched)</option>
+            <label for="cfg-abi-mode" data-i18n="lbl_abi_mode_select">ABI Mode</label>
+            <select id="cfg-abi-mode">
+              <option value="auto">auto — Recommended (hybrid on x86_64, boot on arm64)</option>
+              <option value="hybrid">hybrid — x86_64 post-zygote + JNI sync</option>
+              <option value="boot">boot — arm64-v8a pre-zygote</option>
+              <option value="off">off — leave ABI props untouched</option>
             </select>
           </div>
+        </article>
 
-          <div class="check-group">
-            <label class="check-row" for="cfg-sync-build-prop">
-              <input id="cfg-sync-build-prop" type="checkbox" class="styled-check">
-              <span>Sync &amp; bind-mount <code>/system/build.prop</code> (RO + SELinux <code>system_file</code>)</span>
-            </label>
-            <label class="check-row" for="cfg-enable-susfs">
-              <input id="cfg-enable-susfs" type="checkbox" class="styled-check">
-              <span>Enable SUSFS v2.3.0 supercalls (<code>uname</code>, mount hiding, <code>sus_map</code>, <code>open_redirect</code>)</span>
-            </label>
-            <label class="check-row" for="cfg-hide-translator">
-              <input id="cfg-hide-translator" type="checkbox" class="styled-check">
-              <span>Hide native-bridge translator maps (<code>libndk_translation.so</code> / <code>libhoudini.so</code>)</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-proc-hw">
-              <input id="cfg-spoof-proc-hw" type="checkbox" class="styled-check">
-              <span>Spoof <code>/proc/cpuinfo</code>, <code>/proc/meminfo</code> &amp; cpufreq for unmounted apps</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-battery">
-              <input id="cfg-spoof-battery" type="checkbox" class="styled-check">
-              <span>Apply realistic unplugged discharging battery state in <code>service</code> stage</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="card">
-          <legend>Zygisk v4 Runtime Hooks (Zero Inline / Zero <code>libc.so</code> Hooks)</legend>
-
-          <div class="check-group">
-            <label class="check-row" for="cfg-zygisk-enabled">
-              <input id="cfg-zygisk-enabled" type="checkbox" class="styled-check">
-              <span>Enable <code>df-zygisk</code> module for target packages</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-uname">
-              <input id="cfg-spoof-uname" type="checkbox" class="styled-check">
-              <span>Spoof <code>uname().machine</code> for ARM guest processes on x86_64 AVDs</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-abis-jni">
-              <input id="cfg-spoof-abis-jni" type="checkbox" class="styled-check">
-              <span>Align Java <code>Build.SUPPORTED_ABIS*</code> via JNI</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-gpu">
-              <input id="cfg-spoof-gpu" type="checkbox" class="styled-check">
-              <span>Spoof Vulkan (<code>VkPhysicalDeviceProperties*</code>) &amp; GLES (<code>glGetString</code>)</span>
-            </label>
-            <label class="check-row" for="cfg-spoof-sensors">
-              <input id="cfg-spoof-sensors" type="checkbox" class="styled-check">
-              <span>Inject MEMS thermal noise &amp; monotonic timestamp jitter in <code>libsensor.so</code></span>
-            </label>
-          </div>
-
-          <div class="field">
-            <label for="cfg-target-packages">Target Packages</label>
-            <span id="cfg-target-packages-hint" class="field-hint">One package name per line (or comma-separated). Use <code>*</code> to target all apps. Non-targeted processes unload immediately.</span>
-            <textarea id="cfg-target-packages" rows="4" aria-describedby="cfg-target-packages-hint" spellcheck="false" autocomplete="off"></textarea>
-          </div>
-        </fieldset>
+        <div class="section-label" data-i18n="lbl_boot_vfs_toggles">Boot, VFS &amp; Hardware Spoofing</div>
+        <div class="list-group">
+          <label class="list-row" for="cfg-sync-build-prop">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_build_prop_t">Sync &amp; bind-mount /system/build.prop</span>
+              <span class="list-desc" data-i18n="cfg_build_prop_d">Staged in /dev/.df_proc (RO + system_file SELinux label)</span>
+            </span>
+            <input id="cfg-sync-build-prop" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-enable-susfs">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_susfs_t">Built-in SUSFS v2.3.0 supercalls</span>
+              <span class="list-desc" data-i18n="cfg_susfs_d">Applies profile uname, mount hiding, HAL maps, and /proc redirects</span>
+            </span>
+            <input id="cfg-enable-susfs" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-hide-translator">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_translator_t">Hide translator, HAL &amp; self maps</span>
+              <span class="list-desc" data-i18n="cfg_translator_d">Hides libndk_translation, ranchu/emulation HALs, and droidfacker/zygisk/*.so</span>
+            </span>
+            <input id="cfg-hide-translator" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-proc-hw">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_proc_hw_t">Spoof /proc/cpuinfo, /proc/meminfo &amp; cpufreq</span>
+              <span class="list-desc" data-i18n="cfg_proc_hw_d">Redirects hardware procfs files for unmounted apps (uid &gt;= 10000)</span>
+            </span>
+            <input id="cfg-spoof-proc-hw" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-battery">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_battery_t">Realistic discharging battery state</span>
+              <span class="list-desc" data-i18n="cfg_battery_d">Neutralizes emulator always-100%-AC battery signal in service stage</span>
+            </span>
+            <input id="cfg-spoof-battery" type="checkbox" role="switch" class="m3-switch">
+          </label>
+        </div>
 
         <div class="action-row">
-          <button id="btn-save-settings" type="submit" class="btn btn-primary" data-i18n="btn_save_settings">Save Configuration</button>
-          <button id="btn-reload-settings" type="button" class="btn btn-secondary" data-i18n="btn_reload_settings">Discard Unsaved</button>
+          <button type="button" class="btn btn-primary js-save-config" data-i18n="btn_save_settings">Save Configuration</button>
+          <button type="button" class="btn btn-secondary js-discard-config" data-i18n="btn_reload_settings">Discard Unsaved</button>
         </div>
-      </form>
+      </div>
+
+      <!-- Subview: Zygisk & Apps -->
+      <div class="subview" data-subview="spoof:zygisk" hidden>
+        <div class="section-label" data-i18n="lbl_zygisk_hooks">Zygisk v4 Runtime Hooks (Zero Inline / Zero libc Hooks)</div>
+        <div class="list-group">
+          <label class="list-row" for="cfg-zygisk-enabled">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_zyg_en_t">Enable df-zygisk module</span>
+              <span class="list-desc" data-i18n="cfg_zyg_en_d">Non-targeted processes unload cleanly via OPTION_DLCLOSE</span>
+            </span>
+            <input id="cfg-zygisk-enabled" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-uname">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_zyg_uname_t">ARM guest uname().machine spoofing</span>
+              <span class="list-desc" data-i18n="cfg_zyg_uname_d">Reports aarch64 for translated ARM processes on x86_64 AVDs</span>
+            </span>
+            <input id="cfg-spoof-uname" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-abis-jni">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_zyg_abi_t">Align Java Build ABI fields via JNI</span>
+              <span class="list-desc" data-i18n="cfg_zyg_abi_d">Syncs SUPPORTED_ABIS*, CPU_ABI, and CPU_ABI2</span>
+            </span>
+            <input id="cfg-spoof-abis-jni" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-gpu">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_zyg_gpu_t">Spoof Vulkan &amp; GLES renderer</span>
+              <span class="list-desc" data-i18n="cfg_zyg_gpu_d">GOT/PLT Vulkan + Java/Native GLES glGetString spoofing</span>
+            </span>
+            <input id="cfg-spoof-gpu" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <label class="list-row" for="cfg-spoof-sensors">
+            <span class="list-body">
+              <span class="list-title" data-i18n="cfg_zyg_sens_t">MEMS sensor noise &amp; timestamp jitter</span>
+              <span class="list-desc" data-i18n="cfg_zyg_sens_d">Injects realistic sensor variance in libsensor.so</span>
+            </span>
+            <input id="cfg-spoof-sensors" type="checkbox" role="switch" class="m3-switch">
+          </label>
+        </div>
+
+        <div class="section-label" data-i18n="lbl_target_pkgs">Target Packages</div>
+        <article class="card">
+          <div id="pkg-chips" class="chip-row" style="margin-bottom: 0.75rem;"></div>
+          <div class="inline-form">
+            <input id="pkg-input" type="text" placeholder="com.example.app or *" spellcheck="false" autocomplete="off">
+            <button id="btn-pkg-add" type="button" class="btn btn-tonal" data-i18n="btn_add_short">Add</button>
+          </div>
+          <p class="hint" data-i18n="pkg_hint">Changes refresh zygisk.json immediately and apply on the next launch of the target app.</p>
+        </article>
+
+        <div class="action-row">
+          <button type="button" class="btn btn-primary js-save-config" data-i18n="btn_save_settings">Save Configuration</button>
+          <button type="button" class="btn btn-secondary js-discard-config" data-i18n="btn_reload_settings">Discard Unsaved</button>
+        </div>
+      </div>
     </section>
 
-    <section id="panel-susfs" role="tabpanel" aria-labelledby="tab-susfs" class="panel" hidden>
+    <!-- ==================== 3. SUSFS ==================== -->
+    <section id="page-susfs" class="page" role="tabpanel" aria-labelledby="nav-susfs" hidden>
       <article class="card">
         <div class="card-head">
-          <h2 data-i18n="susfs_status_title">SUSFS Status &amp; Capabilities</h2>
-          <div class="action-row">
-            <button id="susfs-btn-apply-all" type="button" class="btn btn-secondary" data-i18n="susfs_btn_apply_all">Apply All</button>
-            <button id="susfs-btn-apply-log" type="button" class="btn btn-secondary" data-i18n="susfs_btn_apply_log">Apply Log</button>
+          <div>
+            <h2 id="susfs-hero-title">SUSFS</h2>
+            <div id="susfs-hero-sub" class="hint">—</div>
           </div>
+          <div id="susfs-cap-row" class="chip-row"></div>
         </div>
-        <div id="susfs-mode-banner" class="audit-banner" hidden></div>
-        <div id="susfs-kstat-banner" class="audit-banner is-warn" hidden></div>
-        <dl class="kv-list" id="susfs-status-kv"></dl>
-        <div id="susfs-cap-row" class="chip-row" aria-label="SUSFS capabilities"></div>
+        <div id="susfs-mode-banner" class="banner" hidden></div>
+        <div id="susfs-kstat-banner" class="banner is-warn" hidden></div>
+        <div class="action-row">
+          <button id="susfs-btn-add" type="button" class="btn btn-primary btn-sm" data-i18n="susfs_btn_add">+ Add Rule</button>
+          <button id="susfs-btn-presets" type="button" class="btn btn-tonal btn-sm" data-i18n="susfs_btn_presets">Presets</button>
+          <button id="susfs-btn-raw" type="button" class="btn btn-secondary btn-sm" data-i18n="susfs_btn_raw">Raw Rules</button>
+          <button id="susfs-btn-apply-all" type="button" class="btn btn-secondary btn-sm" data-i18n="susfs_btn_apply_all">Apply All</button>
+          <button id="susfs-btn-apply-log" type="button" class="btn btn-secondary btn-sm" data-i18n="susfs_btn_apply_log">Apply Log</button>
+        </div>
       </article>
 
-      <article class="card">
-        <div class="card-head">
-          <h2 data-i18n="susfs_rules_title">SUSFS Rules</h2>
-          <div class="action-row">
-            <button id="susfs-btn-add" type="button" class="btn btn-primary" data-i18n="susfs_btn_add">+ Add Rule</button>
-            <button id="susfs-btn-presets" type="button" class="btn btn-secondary" data-i18n="susfs_btn_presets">Presets</button>
-            <button id="susfs-btn-raw" type="button" class="btn btn-secondary" data-i18n="susfs_btn_raw">Raw Rules</button>
+      <div class="list-group">
+        <label class="list-row" for="susfs-set-hide-mnts">
+          <span class="list-body">
+            <span class="list-title" data-i18n="susfs_set_hide_mnts">Hide KernelSU mounts for non-su apps</span>
+            <span class="list-desc">hide_sus_mnts_for_non_su_procs</span>
+          </span>
+          <input id="susfs-set-hide-mnts" type="checkbox" role="switch" class="m3-switch">
+        </label>
+        <label class="list-row" for="susfs-set-avc">
+          <span class="list-body">
+            <span class="list-title" data-i18n="susfs_set_avc">AVC log spoofing (su → priv_app)</span>
+            <span class="list-desc">enable_avc_log_spoofing</span>
+          </span>
+          <input id="susfs-set-avc" type="checkbox" role="switch" class="m3-switch">
+        </label>
+        <label class="list-row" for="susfs-set-log">
+          <span class="list-body">
+            <span class="list-title" data-i18n="susfs_set_log">SUSFS kernel log</span>
+            <span class="list-desc">enable_log</span>
+          </span>
+          <input id="susfs-set-log" type="checkbox" role="switch" class="m3-switch">
+        </label>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="SUSFS categories" data-seg-group="susfs">
+        <button type="button" class="seg-btn" role="tab" aria-selected="true" data-seg="paths" data-i18n="susfs_seg_paths">Paths</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="maps" data-i18n="susfs_seg_maps">Maps</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="kstat_redir" data-i18n="susfs_seg_kstat">Kstat &amp; Redirect</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-seg="kernel_adv" data-i18n="susfs_seg_kernel">Kernel &amp; LKM</button>
+      </div>
+
+      <div id="susfs-parse-errors" class="stack-sm" style="margin-bottom: 0.75rem;" hidden></div>
+
+      <!-- SUSFS Subview: Paths -->
+      <div class="subview" data-subview="susfs:paths">
+        <article class="card">
+          <div class="card-head">
+            <h2 data-i18n="susfs_paths_head">Hidden Paths (add_sus_path / loop)</h2>
+            <button type="button" class="btn btn-tonal btn-sm js-quick-add" data-default-kind="add_sus_path_loop" data-i18n="susfs_btn_add">+ Add Rule</button>
           </div>
-        </div>
-
-        <div class="filter-bar" role="group" aria-label="Filter rules by category">
-          <button type="button" class="filter-pill" data-susfs-filter="all" aria-pressed="true" data-i18n="susfs_filter_all">All</button>
-          <button type="button" class="filter-pill" data-susfs-filter="path" aria-pressed="false" data-i18n="susfs_filter_path">Path</button>
-          <button type="button" class="filter-pill" data-susfs-filter="map" aria-pressed="false" data-i18n="susfs_filter_map">Map</button>
-          <button type="button" class="filter-pill" data-susfs-filter="kstat" aria-pressed="false" data-i18n="susfs_filter_kstat">Kstat</button>
-          <button type="button" class="filter-pill" data-susfs-filter="open_redirect" aria-pressed="false" data-i18n="susfs_filter_redirect">Open Redirect</button>
-          <button type="button" class="filter-pill" data-susfs-filter="setting" aria-pressed="false" data-i18n="susfs_filter_setting">Settings</button>
-        </div>
-
-        <div class="check-inline-row">
-          <label class="check-row" for="susfs-chk-builtin">
-            <input id="susfs-chk-builtin" type="checkbox" class="styled-check">
-            <span data-i18n="susfs_show_builtin">Show droidfacker built-in rules</span>
+          <label class="list-row" style="padding: 0.4rem 0 0.75rem; min-height: 44px;" for="susfs-chk-ours">
+            <span class="list-body"><span class="list-desc" data-i18n="susfs_show_ours">Show SUSFS self-protection rules ([ours])</span></span>
+            <input id="susfs-chk-ours" type="checkbox" role="switch" class="m3-switch">
           </label>
-          <label class="check-row" for="susfs-chk-ours">
-            <input id="susfs-chk-ours" type="checkbox" class="styled-check">
-            <span data-i18n="susfs_show_ours">Show SUSFS self-protection rules ([ours])</span>
-          </label>
-        </div>
+          <div id="susfs-list-paths" class="stack-sm"></div>
+        </article>
+      </div>
 
-        <div id="susfs-parse-errors" class="stack" hidden></div>
-        <div id="susfs-rules-list" class="stack"></div>
-        <p class="hint" data-i18n="susfs_external_hint">Rules added by other modules or CLI scripts may appear after service/boot completes. Use Refresh to check again.</p>
-      </article>
-
-      <article class="card">
-        <h2 data-i18n="susfs_settings_title">Live SUSFS Settings</h2>
-        <div class="check-group">
-          <label class="check-row" for="susfs-set-hide-mnts">
-            <input id="susfs-set-hide-mnts" type="checkbox" class="styled-check">
-            <span data-i18n="susfs_set_hide_mnts">Hide KernelSU mounts for non-su apps</span>
-          </label>
-          <label class="check-row" for="susfs-set-log">
-            <input id="susfs-set-log" type="checkbox" class="styled-check">
-            <span data-i18n="susfs_set_log">Enable SUSFS kernel log</span>
-          </label>
-          <label class="check-row" for="susfs-set-avc">
-            <input id="susfs-set-avc" type="checkbox" class="styled-check">
-            <span data-i18n="susfs_set_avc">Enable AVC log spoofing (su → priv_app)</span>
-          </label>
-        </div>
-
-        <div class="sub-block">
-          <div class="grid-two">
-            <div class="field">
-              <label for="susfs-uname-rel">uname release (<code>-r</code>)</label>
-              <input id="susfs-uname-rel" type="text" maxlength="64" placeholder="default" spellcheck="false" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="susfs-uname-ver">uname version (<code>-v</code>)</label>
-              <input id="susfs-uname-ver" type="text" maxlength="64" placeholder="default" spellcheck="false" autocomplete="off">
+      <!-- SUSFS Subview: Maps -->
+      <div class="subview" data-subview="susfs:maps" hidden>
+        <article class="card">
+          <div class="card-head">
+            <h2 data-i18n="susfs_maps_head">Hidden Mapped Libraries (add_sus_map)</h2>
+            <div class="action-row">
+              <button id="susfs-btn-scan-zygisk" type="button" class="btn btn-tonal btn-sm" data-i18n="susfs_btn_scan_zygisk">Scan Zygisk .so</button>
+              <button type="button" class="btn btn-secondary btn-sm js-quick-add" data-default-kind="add_sus_map" data-i18n="susfs_btn_add">+ Add Rule</button>
             </div>
           </div>
-          <div class="action-row">
-            <button id="susfs-btn-uname-apply" type="button" class="btn btn-secondary" data-i18n="susfs_set_uname_apply">Apply &amp; Save uname</button>
-            <button id="susfs-btn-uname-reset" type="button" class="btn btn-secondary" data-i18n="susfs_set_uname_reset">Reset to default</button>
-          </div>
-        </div>
+          <label class="list-row" style="padding: 0.4rem 0 0.75rem; min-height: 44px;" for="susfs-chk-builtin">
+            <span class="list-body"><span class="list-desc" data-i18n="susfs_show_builtin">Show droidfacker built-in maps &amp; redirects</span></span>
+            <input id="susfs-chk-builtin" type="checkbox" role="switch" class="m3-switch">
+          </label>
+          <div id="susfs-list-maps" class="stack-sm"></div>
+        </article>
+      </div>
 
-        <div class="sub-block">
-          <div class="field">
-            <label for="susfs-bootcfg-file"><code>set_cmdline_or_bootconfig</code> file path</label>
-            <input id="susfs-bootcfg-file" type="text" maxlength="255" placeholder="/data/adb/droidfacker/fake_bootconfig.txt" spellcheck="false" autocomplete="off">
-            <span class="field-hint" data-i18n="susfs_bootconfig_warn">Bootconfig spoofing cannot be disabled live — you can only replace it with another file, or reboot to clear.</span>
+      <!-- SUSFS Subview: Kstat & Redirect -->
+      <div class="subview" data-subview="susfs:kstat_redir" hidden>
+        <article class="card">
+          <div class="card-head">
+            <h2 data-i18n="susfs_kstat_head">Kstat Spoofing</h2>
+            <button type="button" class="btn btn-tonal btn-sm js-quick-add" data-default-kind="add_sus_kstat_statically" data-i18n="susfs_btn_add">+ Add Rule</button>
+          </div>
+          <div id="susfs-list-kstat" class="stack-sm"></div>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h2 data-i18n="susfs_redir_head">Open Redirects</h2>
+            <button type="button" class="btn btn-tonal btn-sm js-quick-add" data-default-kind="add_open_redirect" data-i18n="susfs_btn_add">+ Add Rule</button>
+          </div>
+          <div id="susfs-list-redirect" class="stack-sm"></div>
+        </article>
+      </div>
+
+      <!-- SUSFS Subview: Kernel & LKM -->
+      <div class="subview" data-subview="susfs:kernel_adv" hidden>
+        <article class="card">
+          <div class="card-head"><h2>uname Spoofing</h2></div>
+          <div class="grid-two" style="margin-bottom: 0.75rem;">
+            <div class="field">
+              <label for="susfs-uname-rel">release (<code>uname -r</code>)</label>
+              <input id="susfs-uname-rel" type="text" maxlength="64" placeholder="default" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="susfs-uname-ver">version (<code>uname -v</code>)</label>
+              <input id="susfs-uname-ver" type="text" maxlength="64" placeholder="default" spellcheck="false">
+            </div>
           </div>
           <div class="action-row">
-            <button id="susfs-btn-bootcfg-apply" type="button" class="btn btn-secondary" data-i18n="susfs_set_bootconfig_apply">Apply &amp; Save bootconfig</button>
+            <button id="susfs-btn-uname-apply" type="button" class="btn btn-primary btn-sm" data-i18n="susfs_set_uname_apply">Apply &amp; Save</button>
+            <button id="susfs-btn-uname-reset" type="button" class="btn btn-secondary btn-sm" data-i18n="susfs_set_uname_reset">Reset default</button>
           </div>
-          <details class="bootcfg-details">
+        </article>
+
+        <article class="card">
+          <div class="card-head"><h2>cmdline / bootconfig</h2></div>
+          <div class="field" style="margin-bottom: 0.65rem;">
+            <label for="susfs-bootcfg-file">Fake file path</label>
+            <input id="susfs-bootcfg-file" type="text" maxlength="255" placeholder="/data/adb/droidfacker/fake_bootconfig.txt" spellcheck="false">
+            <span class="hint" data-i18n="susfs_bootconfig_warn">Bootconfig spoofing cannot be turned off live — replace with another file or reboot to clear.</span>
+          </div>
+          <div class="action-row" style="margin-bottom: 0.65rem;">
+            <button id="susfs-btn-bootcfg-apply" type="button" class="btn btn-tonal btn-sm" data-i18n="susfs_set_bootconfig_apply">Apply &amp; Save</button>
+          </div>
+          <details class="details-box">
             <summary><code>/proc/bootconfig</code> preview</summary>
             <pre id="susfs-bootcfg-preview" class="code-box"></pre>
           </details>
-        </div>
-      </article>
+        </article>
 
-      <article id="susfs-advanced-card" class="card" hidden>
-        <h2 data-i18n="susfs_advanced_title">LKM Advanced Controls</h2>
-        <div class="sub-block">
-          <h3 class="sub-heading" data-i18n="susfs_adv_hide_mounts">Hidden Mount Prefixes (/proc/susfs_hide_mounts)</h3>
-          <div id="susfs-adv-mounts-list" class="chip-row"></div>
-          <div class="inline-form">
-            <input id="susfs-adv-mnt-input" type="text" placeholder="/data/adb/" spellcheck="false" autocomplete="off">
-            <button id="susfs-adv-mnt-add" type="button" class="btn btn-secondary" data-i18n="susfs_btn_add_short">Add</button>
-            <button id="susfs-adv-mnt-reset" type="button" class="btn btn-secondary" data-i18n="susfs_btn_reset_default">Reset Default</button>
+        <article id="susfs-advanced-card" class="card" hidden>
+          <div class="card-head"><h2 data-i18n="susfs_advanced_title">LKM Advanced Controls</h2></div>
+          <div class="stack">
+            <div>
+              <div class="section-label" style="margin-left:0;" data-i18n="susfs_adv_hide_mounts">Hidden Mount Prefixes</div>
+              <div id="susfs-adv-mounts-list" class="chip-row" style="margin-bottom:0.55rem;"></div>
+              <div class="inline-form">
+                <input id="susfs-adv-mnt-input" type="text" placeholder="/data/adb/" spellcheck="false">
+                <button id="susfs-adv-mnt-add" type="button" class="btn btn-tonal btn-sm" data-i18n="btn_add_short">Add</button>
+                <button id="susfs-adv-mnt-reset" type="button" class="btn btn-secondary btn-sm" data-i18n="susfs_btn_reset_default">Reset Default</button>
+              </div>
+            </div>
+            <div>
+              <div class="section-label" style="margin-left:0;" data-i18n="susfs_adv_hide_modules">Hidden Kernel Modules</div>
+              <div id="susfs-adv-modules-list" class="chip-row" style="margin-bottom:0.55rem;"></div>
+              <div class="inline-form">
+                <input id="susfs-adv-mod-input" type="text" placeholder="module_name" spellcheck="false">
+                <button id="susfs-adv-mod-add" type="button" class="btn btn-tonal btn-sm" data-i18n="btn_add_short">Add</button>
+              </div>
+            </div>
           </div>
-        </div>
+        </article>
 
-        <div class="sub-block">
-          <h3 class="sub-heading" data-i18n="susfs_adv_hide_modules">Hidden Kernel Modules (/proc/susfs_hide_modules)</h3>
-          <div id="susfs-adv-modules-list" class="chip-row"></div>
-          <div class="inline-form">
-            <input id="susfs-adv-mod-input" type="text" placeholder="module_name" spellcheck="false" autocomplete="off">
-            <button id="susfs-adv-mod-add" type="button" class="btn btn-secondary" data-i18n="susfs_btn_add_short">Add</button>
-          </div>
-        </div>
-      </article>
+        <article class="card">
+          <div class="card-head"><h2 data-i18n="susfs_saved_settings_head">Saved Setting Rules</h2></div>
+          <div id="susfs-list-settings" class="stack-sm"></div>
+        </article>
+      </div>
     </section>
 
-    <section id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" class="panel" hidden>
+    <!-- ==================== 4. DIAGNOSTICS ==================== -->
+    <section id="page-diag" class="page" role="tabpanel" aria-labelledby="nav-diag" hidden>
       <article class="card">
         <div class="card-head">
           <h2 data-i18n="sec_audit">Forensic Property Audit</h2>
-          <button id="btn-run-audit" type="button" class="btn btn-primary" data-i18n="btn_run_audit">Run Audit</button>
+          <button id="btn-run-audit" type="button" class="btn btn-primary btn-sm" data-i18n="btn_run_audit">Run Audit</button>
         </div>
-        <div id="audit-summary-banner" class="audit-banner">Click "Run Audit" to inspect all <code>/dev/__properties__/</code> context areas.</div>
-        <div class="table-wrap">
-          <table>
-            <caption>Property area forensic audit summary</caption>
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                <th scope="col">Result</th>
-              </tr>
-            </thead>
-            <tbody id="audit-table-body">
-              <tr><th scope="row">Status</th><td>Not run yet</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div id="audit-failures" class="stack" hidden></div>
+        <div id="audit-summary-banner" class="banner" data-i18n="audit_idle">Tap "Run Audit" to verify all /dev/__properties__/ areas.</div>
+        <dl class="kv-list" id="audit-kv"></dl>
+        <div id="audit-failures" class="stack-sm" style="margin-top:0.75rem;" hidden></div>
       </article>
 
-      <article class="card">
-        <div class="card-head">
-          <h2 data-i18n="sec_logs">Runtime Logs &amp; State Snapshots</h2>
-          <button id="btn-load-logs" type="button" class="btn btn-secondary" data-i18n="btn_load_logs">Refresh Logs</button>
-        </div>
-        <div class="action-row">
-          <button type="button" class="btn btn-secondary" data-log-key="post_fs_data_log">post-fs-data.log</button>
-          <button type="button" class="btn btn-secondary" data-log-key="service_log">service.log</button>
-          <button type="button" class="btn btn-secondary" data-log-key="state_json">state.json</button>
-          <button type="button" class="btn btn-secondary" data-log-key="zygisk_json">zygisk.json</button>
-          <button type="button" class="btn btn-secondary" data-log-key="susfs_apply_log">susfs-apply.log</button>
-        </div>
-      </article>
+      <div class="section-label" data-i18n="sec_logs">Runtime Logs &amp; State Snapshots</div>
+      <div class="list-group">
+        <button type="button" class="list-row list-row-btn" data-log-key="post_fs_data_log">
+          <span class="list-body">
+            <span class="list-title">post-fs-data.log</span>
+            <span class="list-desc" data-i18n="log_pboot_d">Pre-zygote property compaction, build.prop &amp; early SUSFS</span>
+          </span>
+          <span class="pill pill-muted">JSON</span>
+        </button>
+        <button type="button" class="list-row list-row-btn" data-log-key="service_log">
+          <span class="list-body">
+            <span class="list-title">service.log</span>
+            <span class="list-desc" data-i18n="log_svc_d">Late ABI/QEMU cleanup, battery &amp; SUSFS status</span>
+          </span>
+          <span class="pill pill-muted">JSON</span>
+        </button>
+        <button type="button" class="list-row list-row-btn" data-log-key="susfs_apply_log">
+          <span class="list-body">
+            <span class="list-title">susfs-apply.log</span>
+            <span class="list-desc" data-i18n="log_susfs_apply_d">Per-line apply results for susfs.rules</span>
+          </span>
+          <span class="pill pill-muted">JSON</span>
+        </button>
+        <button type="button" class="list-row list-row-btn" data-log-key="susfs_load_log">
+          <span class="list-body">
+            <span class="list-title">susfs_guard_lkm_avd/load.log</span>
+            <span class="list-desc" data-i18n="log_susfs_load_d">LKM load stage and boot.d hook execution log</span>
+          </span>
+          <span class="pill pill-muted">TEXT</span>
+        </button>
+        <button type="button" class="list-row list-row-btn" data-log-key="zygisk_json">
+          <span class="list-body">
+            <span class="list-title">zygisk.json</span>
+            <span class="list-desc" data-i18n="log_zygisk_d">Active runtime policy read by df-zygisk</span>
+          </span>
+          <span class="pill pill-muted">JSON</span>
+        </button>
+        <button type="button" class="list-row list-row-btn" data-log-key="state_json">
+          <span class="list-body">
+            <span class="list-title">state.json</span>
+            <span class="list-desc" data-i18n="log_state_d">Last boot state snapshot</span>
+          </span>
+          <span class="pill pill-muted">JSON</span>
+        </button>
+      </div>
     </section>
   </main>
 
-  <dialog id="log-dialog" class="modal" aria-labelledby="log-dialog-title">
-    <div class="modal-head">
+  <div id="live-status" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+  <!-- Bottom Navigation Bar -->
+  <nav class="bottom-nav" aria-label="Primary navigation">
+    <div class="bottom-nav-inner" role="tablist">
+      <button id="nav-home" type="button" class="nav-item" role="tab" aria-selected="true" aria-controls="page-home" data-page="home">
+        <span class="nav-pill" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav_home">Home</span>
+      </button>
+      <button id="nav-spoof" type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="page-spoof" data-page="spoof">
+        <span class="nav-pill" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav_spoof">Spoof</span>
+      </button>
+      <button id="nav-susfs" type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="page-susfs" data-page="susfs">
+        <span class="nav-pill" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav_susfs">SUSFS</span>
+      </button>
+      <button id="nav-diag" type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="page-diag" data-page="diag">
+        <span class="nav-pill" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav_diag">Diagnostics</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== SHEETS / MODALS ==================== -->
+  <dialog id="log-dialog" class="sheet" aria-labelledby="log-dialog-title">
+    <div class="sheet-head">
       <h2 id="log-dialog-title">Log Output</h2>
-      <button id="btn-close-dialog" type="button" class="btn btn-secondary" data-i18n="btn_close">Close</button>
+      <button id="btn-close-dialog" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_close">Close</button>
     </div>
     <pre id="log-dialog-content" class="code-box"></pre>
   </dialog>
 
-  <dialog id="susfs-add-dialog" class="modal" aria-labelledby="susfs-add-title">
-    <div class="modal-head">
+  <dialog id="susfs-add-dialog" class="sheet" aria-labelledby="susfs-add-title">
+    <div class="sheet-head">
       <h2 id="susfs-add-title" data-i18n="susfs_modal_add_title">Add SUSFS Rule</h2>
-      <button id="susfs-add-close" type="button" class="btn btn-secondary" data-i18n="btn_close">Close</button>
+      <button id="susfs-add-close" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_close">Close</button>
     </div>
     <form id="susfs-add-form" class="stack" novalidate>
       <div class="field">
-        <label for="susfs-add-type">Rule Type</label>
+        <label for="susfs-add-type" data-i18n="susfs_rule_type">Rule Type</label>
         <select id="susfs-add-type">
-          <option value="add_sus_path">add_sus_path (existing path)</option>
-          <option value="add_sus_path_loop">add_sus_path_loop (re-applied on zygote spawn; path need not exist)</option>
-          <option value="add_sus_map">add_sus_map (hide mapped .so in /proc/self/maps)</option>
-          <option value="add_open_redirect">add_open_redirect (redirect file open)</option>
-          <option value="add_sus_kstat_statically">add_sus_kstat_statically (static stat spoof)</option>
+          <option value="add_sus_path_loop">add_sus_path_loop — Dynamic / recreated path (Recommended)</option>
+          <option value="add_sus_path">add_sus_path — Static existing path</option>
+          <option value="add_sus_map">add_sus_map — Hide mapped .so in /proc/self/maps</option>
+          <option value="add_open_redirect">add_open_redirect — Redirect file open</option>
+          <option value="add_sus_kstat_statically">add_sus_kstat_statically — Static stat spoof</option>
         </select>
       </div>
 
       <div id="susfs-add-path-wrap" class="field">
         <label for="susfs-add-path">Path (max 255 bytes)</label>
-        <input id="susfs-add-path" type="text" maxlength="255" placeholder="/data/local/tmp/example" spellcheck="false" autocomplete="off">
+        <input id="susfs-add-path" type="text" maxlength="255" placeholder="/sdcard/TWRP or /data/local/tmp/tool" spellcheck="false" autocomplete="off">
       </div>
+
+      <label id="susfs-expand-sdcard-wrap" class="list-row" style="padding:0.2rem 0; min-height:44px;" for="susfs-add-expand-sdcard">
+        <span class="list-body">
+          <span class="list-title" data-i18n="susfs_expand_sdcard_t">Expand /sdcard 3 storage views</span>
+          <span class="list-desc" data-i18n="susfs_expand_sdcard_d">Auto-adds /sdcard, /storage/emulated/0, and /data/media/0</span>
+        </span>
+        <input id="susfs-add-expand-sdcard" type="checkbox" role="switch" class="m3-switch" checked>
+      </label>
 
       <div id="susfs-add-redirect-wrap" class="stack" hidden>
         <div class="field">
-          <label for="susfs-add-target">Target Path (opened by app)</label>
-          <input id="susfs-add-target" type="text" maxlength="255" placeholder="/proc/cpuinfo" spellcheck="false" autocomplete="off">
+          <label for="susfs-add-target">Target Path</label>
+          <input id="susfs-add-target" type="text" maxlength="255" placeholder="/proc/cpuinfo" spellcheck="false">
         </div>
         <div class="field">
-          <label for="susfs-add-redirected">Redirected Path (must exist &amp; be app-readable)</label>
-          <input id="susfs-add-redirected" type="text" maxlength="255" placeholder="/dev/.df_proc/custom_file" spellcheck="false" autocomplete="off">
+          <label for="susfs-add-redirected">Redirected Path</label>
+          <input id="susfs-add-redirected" type="text" maxlength="255" placeholder="/dev/.df_proc/custom" spellcheck="false">
         </div>
         <div class="field">
           <label for="susfs-add-uid">UID Scheme</label>
           <select id="susfs-add-uid">
-            <option value="3" selected>3 — Unmounted app processes (uid &gt;= 10000, Recommended)</option>
+            <option value="3" selected>3 — Unmounted app processes (uid &gt;= 10000)</option>
             <option value="4">4 — All unmounted processes</option>
             <option value="2">2 — All non-su processes</option>
             <option value="1">1 — Root processes except su</option>
@@ -384,31 +574,44 @@
         <div class="field"><label for="kstat-blksize">blksize</label><input id="kstat-blksize" type="text" placeholder="default"></div>
       </div>
 
-      <label class="check-row" for="susfs-add-apply-now">
-        <input id="susfs-add-apply-now" type="checkbox" class="styled-check" checked>
-        <span data-i18n="susfs_apply_now_chk">Apply immediately after saving</span>
+      <label class="list-row" style="padding:0.2rem 0; min-height:44px;" for="susfs-add-apply-now">
+        <span class="list-body"><span class="list-title" data-i18n="susfs_apply_now_chk">Apply immediately after saving</span></span>
+        <input id="susfs-add-apply-now" type="checkbox" role="switch" class="m3-switch" checked>
       </label>
 
       <div id="susfs-add-error" class="pill pill-err" hidden></div>
-
       <div class="action-row">
         <button type="submit" class="btn btn-primary" data-i18n="susfs_btn_submit_add">Save Rule</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="susfs-presets-dialog" class="modal" aria-labelledby="susfs-presets-title">
-    <div class="modal-head">
+  <dialog id="susfs-scan-dialog" class="sheet" aria-labelledby="susfs-scan-title">
+    <div class="sheet-head">
+      <h2 id="susfs-scan-title" data-i18n="susfs_modal_scan_title">Discovered Zygisk Libraries</h2>
+      <button id="susfs-scan-close" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_close">Close</button>
+    </div>
+    <p class="hint" style="margin-bottom:0.75rem;" data-i18n="susfs_scan_hint">
+      Hiding Zygisk runtime and module .so files via add_sus_map removes Maps-only module detections.
+    </p>
+    <div id="susfs-scan-list" class="stack-sm" style="margin-bottom:0.85rem;"></div>
+    <div class="action-row">
+      <button id="susfs-scan-apply-all" type="button" class="btn btn-primary" data-i18n="susfs_scan_add_all">Add &amp; Apply All New</button>
+    </div>
+  </dialog>
+
+  <dialog id="susfs-presets-dialog" class="sheet" aria-labelledby="susfs-presets-title">
+    <div class="sheet-head">
       <h2 id="susfs-presets-title" data-i18n="susfs_modal_presets_title">SUSFS Presets</h2>
-      <button id="susfs-presets-close" type="button" class="btn btn-secondary" data-i18n="btn_close">Close</button>
+      <button id="susfs-presets-close" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_close">Close</button>
     </div>
     <div id="susfs-presets-list" class="stack"></div>
   </dialog>
 
-  <dialog id="susfs-raw-dialog" class="modal" aria-labelledby="susfs-raw-title">
-    <div class="modal-head">
+  <dialog id="susfs-raw-dialog" class="sheet" aria-labelledby="susfs-raw-title">
+    <div class="sheet-head">
       <h2 id="susfs-raw-title" data-i18n="susfs_modal_raw_title">Edit susfs.rules (Raw Text)</h2>
-      <button id="susfs-raw-close" type="button" class="btn btn-secondary" data-i18n="btn_close">Close</button>
+      <button id="susfs-raw-close" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_close">Close</button>
     </div>
     <div class="stack">
       <textarea id="susfs-raw-textarea" rows="12" spellcheck="false" autocomplete="off"></textarea>

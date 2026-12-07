@@ -2,9 +2,9 @@ import { hasKsuBridge, runDroidfackerd } from "./ksu.js";
 import { applyI18n, toggleLang } from "./i18n.js";
 import { initSusfsUi } from "./susfs_ui.js";
 
-const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-const envBadge = document.getElementById("env-badge");
+const navItems = Array.from(document.querySelectorAll(".bottom-nav .nav-item"));
+const pages = Array.from(document.querySelectorAll("main > .page"));
+const envSub = document.getElementById("env-sub");
 const liveStatus = document.getElementById("live-status");
 const logDialog = document.getElementById("log-dialog");
 const logDialogTitle = document.getElementById("log-dialog-title");
@@ -12,6 +12,7 @@ const logDialogContent = document.getElementById("log-dialog-content");
 
 let cachedLogs = null;
 let toastTimer = null;
+let targetPackages = [];
 
 function announce(message) {
   liveStatus.textContent = message;
@@ -19,7 +20,7 @@ function announce(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     liveStatus.hidden = true;
-  }, 4500);
+  }, 4200);
 }
 
 function el(tag, className, text) {
@@ -29,129 +30,178 @@ function el(tag, className, text) {
   return node;
 }
 
-function setKvList(container, entries) {
-  container.replaceChildren();
-  for (const [k, v] of entries) {
-    container.append(el("dt", null, k), el("dd", null, v ?? "—"));
-  }
+function openLogModal(title, content) {
+  logDialogTitle.textContent = title;
+  logDialogContent.textContent = content ?? "(File not present yet)";
+  if (typeof logDialog.showModal === "function") logDialog.showModal();
+  else logDialog.setAttribute("open", "");
 }
 
-function activateTab(targetTab, moveFocus = false) {
-  for (const tab of tabs) {
-    const selected = tab === targetTab;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
+// --- Primary Bottom Navigation ---
+function activatePage(pageName, segName = null) {
+  for (const item of navItems) {
+    const active = item.getAttribute("data-page") === pageName;
+    item.setAttribute("aria-selected", String(active));
   }
-  const activePanelId = targetTab.getAttribute("aria-controls");
-  for (const panel of panels) {
-    panel.hidden = panel.id !== activePanelId;
+  for (const p of pages) {
+    p.hidden = p.id !== `page-${pageName}`;
   }
-  document.title = `${targetTab.textContent} | droidfacker`;
-  if (moveFocus) targetTab.focus();
+  if (segName) activateSegment(pageName, segName);
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
-for (const tab of tabs) {
-  tab.addEventListener("click", () => activateTab(tab));
-  tab.addEventListener("keydown", (e) => {
-    const idx = tabs.indexOf(tab);
-    let next = -1;
-    if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
-    else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = tabs.length - 1;
-    if (next >= 0) {
-      e.preventDefault();
-      activateTab(tabs[next], true);
-    }
+for (const item of navItems) {
+  item.addEventListener("click", () => activatePage(item.getAttribute("data-page")));
+}
+
+for (const tile of document.querySelectorAll("[data-jump-page]")) {
+  tile.addEventListener("click", () => {
+    activatePage(tile.getAttribute("data-jump-page"), tile.getAttribute("data-jump-seg"));
   });
 }
 
-function renderStatus(status) {
+// --- Segmented Controls ---
+function activateSegment(group, seg) {
+  const bar = document.querySelector(`[data-seg-group="${group}"]`);
+  if (!bar) return;
+  for (const btn of bar.querySelectorAll(".seg-btn")) {
+    btn.setAttribute("aria-selected", String(btn.getAttribute("data-seg") === seg));
+  }
+  for (const view of document.querySelectorAll(`[data-subview^="${group}:"]`)) {
+    view.hidden = view.getAttribute("data-subview") !== `${group}:${seg}`;
+  }
+}
+
+for (const bar of document.querySelectorAll("[data-seg-group]")) {
+  const group = bar.getAttribute("data-seg-group");
+  for (const btn of bar.querySelectorAll(".seg-btn")) {
+    btn.addEventListener("click", () => activateSegment(group, btn.getAttribute("data-seg")));
+  }
+}
+
+// --- Target Package Chip Manager ---
+function renderPackageChips() {
+  const box = document.getElementById("pkg-chips");
+  box.replaceChildren();
+  if (!targetPackages.length) {
+    box.append(el("span", "hint", "No target packages configured."));
+    return;
+  }
+  for (const pkg of targetPackages) {
+    const chip = el("span", "pkg-chip");
+    chip.append(document.createTextNode(pkg));
+    const del = el("button", "chip-del", "×");
+    del.type = "button";
+    del.setAttribute("aria-label", `Remove ${pkg}`);
+    del.addEventListener("click", () => {
+      targetPackages = targetPackages.filter((p) => p !== pkg);
+      renderPackageChips();
+    });
+    chip.append(del);
+    box.append(chip);
+  }
+}
+
+function addPackagesFromInput() {
+  const inp = document.getElementById("pkg-input");
+  const raw = inp.value.trim();
+  if (!raw) return;
+  const parts = raw.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+  for (const p of parts) {
+    if (!targetPackages.includes(p)) targetPackages.push(p);
+  }
+  inp.value = "";
+  renderPackageChips();
+}
+
+document.getElementById("btn-pkg-add").addEventListener("click", addPackagesFromInput);
+document.getElementById("pkg-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    addPackagesFromInput();
+  }
+});
+
+// --- Renderers ---
+function renderStatus(status, cfg) {
   const isLive = hasKsuBridge();
-  envBadge.textContent = isLive
-    ? `v${status.version} · ${status.arch}`
-    : `Preview Mode · ${status.arch}`;
-  envBadge.className = `pill ${isLive ? "pill-ok" : "pill-warn"}`;
+  envSub.textContent = isLive
+    ? `v${status.version} · ${status.arch} · SDK ${status.live_sdk ?? "?"}`
+    : `Preview · ${status.arch} · SDK ${status.live_sdk ?? "?"}`;
 
-  setKvList(document.getElementById("identity-kv"), [
-    ["Live Model", status.live_model ?? "Unknown"],
-    ["Fingerprint", status.live_fingerprint ?? "Unknown"],
-    ["Live SDK", status.live_sdk ?? "Unknown"],
-    ["Configured Profile", status.configured_profile],
-    ["Resolved Profile", status.resolved_profile_id ?? "None"],
-  ]);
+  document.getElementById("hero-model").textContent = status.live_model ?? "Unknown Device";
+  document.getElementById("hero-fingerprint").textContent = status.live_fingerprint ?? "—";
+  const heroPill = document.getElementById("hero-env-pill");
+  heroPill.textContent = isLive ? "Active" : "Preview";
+  heroPill.className = `pill ${isLive ? "pill-ok" : "pill-warn"}`;
 
-  const susfsText = status.susfs?.loaded
-    ? `${status.susfs.version ?? "loaded"} (${status.susfs.variant ?? "LKM"})`
-    : "Not detected";
+  const heroChips = document.getElementById("hero-chips");
+  heroChips.replaceChildren(
+    el("span", "pill pill-muted", `ABI: ${status.effective_abi_mode}`),
+    el("span", "pill pill-muted", `SDK ${status.live_sdk ?? "?"}`),
+    el("span", `pill ${status.susfs?.loaded ? "pill-ok" : "pill-warn"}`, status.susfs?.loaded ? `SUSFS ${status.susfs.version ?? ""}`.trim() : "No SUSFS"),
+  );
 
-  setKvList(document.getElementById("runtime-kv"), [
-    ["Architecture", status.arch],
-    ["Effective ABI Mode", status.effective_abi_mode],
-    ["SUSFS", susfsText],
-    ["Zygisk Hooks", status.zygisk_enabled ? "Enabled" : "Disabled"],
-    ["Boot State File", status.last_state_exists ? "Present" : "Missing"],
-  ]);
+  // Bento tiles
+  document.getElementById("bento-profile-val").textContent = status.resolved_profile_id ?? status.configured_profile;
+  document.getElementById("bento-profile-sub").textContent = `mode: ${status.configured_profile}`;
 
+  document.getElementById("bento-susfs-val").textContent = status.susfs?.loaded
+    ? status.susfs.version ?? "Loaded"
+    : "Inactive";
+  document.getElementById("bento-susfs-sub").textContent = status.susfs?.variant ?? "Tap to manage";
+
+  const pkgCount = cfg?.zygisk?.target_packages?.length ?? 0;
+  document.getElementById("bento-zygisk-val").textContent = status.zygisk_enabled ? `${pkgCount} apps` : "Off";
+  document.getElementById("bento-zygisk-sub").textContent = status.zygisk_enabled ? "GPU / ABI / Sensors" : "Disabled";
+
+  // SUSFS feature chips
   const featRow = document.getElementById("susfs-features");
   featRow.replaceChildren();
   const feats = status.susfs?.features ?? [];
-  for (const f of feats) {
-    const shortName = f.replace(/^CONFIG_KSU_SUSFS_/, "");
-    featRow.append(el("span", "pill pill-muted", shortName));
+  if (!feats.length) {
+    featRow.append(el("span", "hint", "No SUSFS features reported."));
+  } else {
+    for (const f of feats) {
+      featRow.append(el("span", "pill pill-muted", f.replace(/^CONFIG_KSU_SUSFS_/, "")));
+    }
   }
 }
 
 function renderProfiles(profiles) {
   const container = document.getElementById("profiles-list");
   container.replaceChildren();
-
   if (!profiles.length) {
     container.append(el("p", "hint", "No .toml profiles found."));
     return;
   }
-
   for (const p of profiles) {
     const card = el("article", `profile-card${p.active ? " is-active" : ""}`);
     const head = el("div", "card-head");
+    head.style.marginBottom = "0";
     head.append(el("h3", null, p.id));
-
-    const badge = el(
-      "span",
-      `pill ${p.valid_for_live_sdk ? "pill-ok" : "pill-warn"}`,
-      p.valid_for_live_sdk ? `SDK ${p.target_sdk} Match` : `SDK ${p.target_sdk} Mismatch`
+    head.append(
+      el("span", `pill ${p.valid_for_live_sdk ? "pill-ok" : "pill-warn"}`, p.valid_for_live_sdk ? `SDK ${p.target_sdk} ✓` : `SDK ${p.target_sdk}`)
     );
-    head.append(badge);
     card.append(head);
-
     card.append(el("div", "profile-meta", p.name));
     const ramGb = p.ram_kb ? `${(p.ram_kb / 1024 / 1024).toFixed(1)} GB` : "—";
-    card.append(
-      el(
-        "div",
-        "profile-meta",
-        `${p.soc ?? "Unknown SoC"} · GPU: ${p.gpu_name ?? "—"} · ${p.cpu_cores ?? "?"} cores · ${ramGb}`
-      )
-    );
+    card.append(el("div", "profile-meta", `${p.soc ?? "SoC"} · ${p.gpu_name ?? "GPU"} · ${p.cpu_cores ?? "?"}c · ${ramGb}`));
     card.append(el("code", "profile-meta", p.fingerprint));
-
     if (p.issues?.length) {
-      const issueText = p.issues.map((i) => `[${i.code}] ${i.message}`).join("; ");
-      card.append(el("div", "pill pill-err", issueText));
+      card.append(el("div", "pill pill-err", p.issues.map((i) => `[${i.code}] ${i.message}`).join("; ")));
     }
-
-    const btn = el("button", `btn ${p.active ? "btn-secondary" : "btn-primary"}`, p.active ? "Active Profile" : "Select Profile");
+    const btn = el("button", `btn btn-sm ${p.active ? "btn-secondary" : "btn-primary"}`, p.active ? "Active" : "Select Profile");
     btn.type = "button";
     btn.disabled = p.active;
-    btn.setAttribute("aria-label", `Select profile ${p.id}`);
     btn.addEventListener("click", async () => {
       try {
         btn.disabled = true;
         const res = await runDroidfackerd(["config", "set", "--profile", p.id]);
-        announce(`Selected profile '${p.id}'.${res.reboot_required ? " Cold reboot to apply boot properties." : ""}`);
+        announce(`Selected '${p.id}'.${res.reboot_required ? " Cold restart required." : ""}`);
         await refreshAll();
       } catch (err) {
-        announce(`Failed to select profile: ${err.message}`);
+        announce(`Failed: ${err.message}`);
         btn.disabled = false;
       }
     });
@@ -174,7 +224,8 @@ function renderConfig(cfg) {
   document.getElementById("cfg-spoof-abis-jni").checked = Boolean(z.spoof_supported_abis_jni);
   document.getElementById("cfg-spoof-gpu").checked = Boolean(z.spoof_gpu);
   document.getElementById("cfg-spoof-sensors").checked = Boolean(z.spoof_sensors);
-  document.getElementById("cfg-target-packages").value = (z.target_packages ?? []).join("\n");
+  targetPackages = [...(z.target_packages ?? [])];
+  renderPackageChips();
 }
 
 function renderAudit(summary) {
@@ -182,32 +233,30 @@ function renderAudit(summary) {
   banner.textContent = summary.ok
     ? `PASS: All ${summary.clean_areas} / ${summary.total_areas} property areas are forensically pristine.`
     : `FAIL: ${summary.failed_areas} of ${summary.total_areas} property areas reported findings.`;
-  banner.className = `audit-banner ${summary.ok ? "is-ok" : "is-err"}`;
+  banner.className = `banner ${summary.ok ? "is-ok" : "is-err"}`;
 
-  const tbody = document.getElementById("audit-table-body");
-  tbody.replaceChildren();
-  const rows = [
-    ["Total Property Areas", summary.total_areas],
+  const kv = document.getElementById("audit-kv");
+  kv.replaceChildren();
+  for (const [k, v] of [
+    ["Total Areas", summary.total_areas],
     ["Clean Areas", summary.clean_areas],
     ["Failed Areas", summary.failed_areas],
-  ];
-  for (const [label, val] of rows) {
-    const tr = document.createElement("tr");
-    const th = el("th", null, label);
-    th.scope = "row";
-    tr.append(th, el("td", null, val));
-    tbody.append(tr);
+  ]) {
+    kv.append(el("dt", null, k), el("dd", null, v));
   }
+
+  document.getElementById("bento-audit-val").textContent = summary.ok ? `${summary.clean_areas}/${summary.total_areas}` : `${summary.failed_areas} fail`;
+  document.getElementById("bento-audit-sub").textContent = summary.ok ? "Pristine" : "Review findings";
 
   const failBox = document.getElementById("audit-failures");
   failBox.replaceChildren();
   if (summary.failed_reports?.length) {
     failBox.hidden = false;
     for (const r of summary.failed_reports) {
-      const card = el("div", "profile-card");
-      card.append(el("h3", null, r.area_name));
+      const card = el("div", "rule-item");
+      card.append(el("strong", null, r.area_name));
       for (const f of r.findings ?? []) {
-        card.append(el("div", "profile-meta", `[${f.code}] ${f.detail}`));
+        card.append(el("div", "rule-err", `[${f.code}] ${f.detail}`));
       }
       failBox.append(card);
     }
@@ -216,36 +265,57 @@ function renderAudit(summary) {
   }
 }
 
-async function runAudit() {
+async function runAudit(showToast = true) {
   try {
     const summary = await runDroidfackerd(["audit", "--summary"]);
     renderAudit(summary);
-    announce(`Audit complete: ${summary.clean_areas}/${summary.total_areas} clean.`);
+    if (showToast) announce(`Audit complete: ${summary.clean_areas}/${summary.total_areas} clean.`);
   } catch (err) {
-    announce(`Audit error: ${err.message}`);
+    if (showToast) announce(`Audit error: ${err.message}`);
   }
 }
 
-async function loadLogs(showToast = false) {
+async function saveConfig() {
+  addPackagesFromInput();
+  const args = [
+    "config", "set",
+    "--abi-mode", document.getElementById("cfg-abi-mode").value,
+    "--sync-system-build-prop", String(document.getElementById("cfg-sync-build-prop").checked),
+    "--enable-susfs", String(document.getElementById("cfg-enable-susfs").checked),
+    "--hide-translator-maps", String(document.getElementById("cfg-hide-translator").checked),
+    "--spoof-proc-hw", String(document.getElementById("cfg-spoof-proc-hw").checked),
+    "--spoof-battery", String(document.getElementById("cfg-spoof-battery").checked),
+    "--zygisk-enabled", String(document.getElementById("cfg-zygisk-enabled").checked),
+    "--spoof-uname", String(document.getElementById("cfg-spoof-uname").checked),
+    "--spoof-supported-abis-jni", String(document.getElementById("cfg-spoof-abis-jni").checked),
+    "--spoof-gpu", String(document.getElementById("cfg-spoof-gpu").checked),
+    "--spoof-sensors", String(document.getElementById("cfg-spoof-sensors").checked),
+    "--target-packages", targetPackages.join(","),
+  ];
   try {
-    cachedLogs = await runDroidfackerd(["logs"]);
-    if (showToast) announce("Logs refreshed.");
+    const res = await runDroidfackerd(args);
+    const notes = [];
+    if (res.zygisk_policy_refreshed) notes.push("Zygisk policy updated immediately.");
+    if (res.reboot_required) notes.push("Cold restart needed for boot/SUSFS changes.");
+    announce(`Saved. ${notes.join(" ")}`.trim());
+    await refreshAll();
   } catch (err) {
-    announce(`Failed to read logs: ${err.message}`);
+    announce(`Save failed: ${err.message}`);
   }
 }
 
-function openLogModal(title, content) {
-  logDialogTitle.textContent = title;
-  logDialogContent.textContent = content ?? "(File not present yet)";
-  if (typeof logDialog.showModal === "function") {
-    logDialog.showModal();
-  } else {
-    logDialog.setAttribute("open", "");
-  }
-}
-
-const susfsUi = initSusfsUi({ announce, openLogModal });
+const susfsUi = initSusfsUi({
+  announce,
+  openLogModal,
+  onInspectUpdated: (insp) => {
+    const userCount = (insp.rules ?? []).filter((r) => r.source === "user").length;
+    const extCount = (insp.rules ?? []).filter((r) => r.source === "external").length;
+    if (insp.status?.loaded) {
+      document.getElementById("bento-susfs-sub").textContent =
+        extCount > 0 ? `${userCount} saved · ${extCount} external` : `${userCount} user rule(s)`;
+    }
+  },
+});
 
 async function refreshAll() {
   try {
@@ -254,37 +324,38 @@ async function refreshAll() {
       runDroidfackerd(["profiles", "list"]),
       runDroidfackerd(["config", "get"]),
     ]);
-    renderStatus(status);
+    renderStatus(status, cfg);
     renderProfiles(profiles);
     renderConfig(cfg);
-    await susfsUi.refreshSusfs();
+    await Promise.all([susfsUi.refreshSusfs(), runAudit(false)]);
   } catch (err) {
     announce(`Refresh failed: ${err.message}`);
   }
 }
 
+// --- Event Listeners ---
 document.getElementById("btn-lang").addEventListener("click", () => {
   toggleLang();
   susfsUi.rerenderForLang();
 });
 
 document.getElementById("btn-refresh").addEventListener("click", async () => {
+  cachedLogs = null;
   await refreshAll();
-  announce("Status refreshed.");
+  announce("Refreshed.");
 });
 
 document.getElementById("btn-quick-audit").addEventListener("click", async () => {
-  activateTab(document.getElementById("tab-audit"));
-  await runAudit();
+  activatePage("diag");
+  await runAudit(true);
 });
 
-document.getElementById("btn-run-audit").addEventListener("click", runAudit);
+document.getElementById("btn-run-audit").addEventListener("click", () => runAudit(true));
 
 document.getElementById("btn-apply-late").addEventListener("click", async () => {
   try {
     const res = await runDroidfackerd(["apply-late"]);
-    const warnCount = res.warnings?.length ?? 0;
-    announce(`apply-late finished (${warnCount} warning(s)).`);
+    announce(`apply-late finished (${res.warnings?.length ?? 0} warning(s)).`);
     await refreshAll();
   } catch (err) {
     announce(`apply-late failed: ${err.message}`);
@@ -294,84 +365,39 @@ document.getElementById("btn-apply-late").addEventListener("click", async () => 
 document.getElementById("btn-profile-auto").addEventListener("click", async () => {
   try {
     const res = await runDroidfackerd(["config", "set", "--profile", "auto"]);
-    announce(`Profile set to auto.${res.reboot_required ? " Cold reboot to apply." : ""}`);
+    announce(`Profile set to auto.${res.reboot_required ? " Cold restart to apply." : ""}`);
     await refreshAll();
   } catch (err) {
-    announce(`Failed to set auto profile: ${err.message}`);
+    announce(`Failed: ${err.message}`);
   }
 });
 
-document.getElementById("settings-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const pkgsRaw = document.getElementById("cfg-target-packages").value;
-  const pkgsCsv = pkgsRaw
-    .split(/[\n,]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .join(",");
-
-  const args = [
-    "config",
-    "set",
-    "--abi-mode",
-    document.getElementById("cfg-abi-mode").value,
-    "--sync-system-build-prop",
-    String(document.getElementById("cfg-sync-build-prop").checked),
-    "--enable-susfs",
-    String(document.getElementById("cfg-enable-susfs").checked),
-    "--hide-translator-maps",
-    String(document.getElementById("cfg-hide-translator").checked),
-    "--spoof-proc-hw",
-    String(document.getElementById("cfg-spoof-proc-hw").checked),
-    "--spoof-battery",
-    String(document.getElementById("cfg-spoof-battery").checked),
-    "--zygisk-enabled",
-    String(document.getElementById("cfg-zygisk-enabled").checked),
-    "--spoof-uname",
-    String(document.getElementById("cfg-spoof-uname").checked),
-    "--spoof-supported-abis-jni",
-    String(document.getElementById("cfg-spoof-abis-jni").checked),
-    "--spoof-gpu",
-    String(document.getElementById("cfg-spoof-gpu").checked),
-    "--spoof-sensors",
-    String(document.getElementById("cfg-spoof-sensors").checked),
-    "--target-packages",
-    pkgsCsv,
-  ];
-
-  try {
-    const res = await runDroidfackerd(args);
-    const notes = [];
-    if (res.zygisk_policy_refreshed) notes.push("Zygisk policy updated immediately.");
-    if (res.reboot_required) notes.push("Cold reboot required for boot/SUSFS changes.");
-    announce(`Configuration saved. ${notes.join(" ")}`.trim());
+for (const btn of document.querySelectorAll(".js-save-config")) {
+  btn.addEventListener("click", saveConfig);
+}
+for (const btn of document.querySelectorAll(".js-discard-config")) {
+  btn.addEventListener("click", async () => {
     await refreshAll();
-  } catch (err) {
-    announce(`Save failed: ${err.message}`);
-  }
-});
-
-document.getElementById("btn-reload-settings").addEventListener("click", async () => {
-  await refreshAll();
-  announce("Unsaved edits discarded.");
-});
-
-document.getElementById("btn-load-logs").addEventListener("click", () => loadLogs(true));
+    announce("Unsaved edits discarded.");
+  });
+}
 
 for (const btn of document.querySelectorAll("[data-log-key]")) {
   btn.addEventListener("click", async () => {
-    if (!cachedLogs) await loadLogs(false);
-    const key = btn.getAttribute("data-log-key");
-    openLogModal(btn.textContent, cachedLogs?.[key]);
+    try {
+      if (!cachedLogs) cachedLogs = await runDroidfackerd(["logs"]);
+      const key = btn.getAttribute("data-log-key");
+      const title = btn.querySelector(".list-title")?.textContent ?? key;
+      openLogModal(title, cachedLogs?.[key]);
+    } catch (err) {
+      announce(`Failed to load logs: ${err.message}`);
+    }
   });
 }
 
 document.getElementById("btn-close-dialog").addEventListener("click", () => {
-  if (typeof logDialog.close === "function") {
-    logDialog.close();
-  } else {
-    logDialog.removeAttribute("open");
-  }
+  if (typeof logDialog.close === "function") logDialog.close();
+  else logDialog.removeAttribute("open");
 });
 
 applyI18n(document);

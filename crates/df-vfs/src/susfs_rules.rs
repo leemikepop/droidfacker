@@ -756,6 +756,87 @@ pub fn normalize_path(path: &str) -> &str {
     }
 }
 
+/// Expands a shared-storage path across all three Android mount views
+/// (`/sdcard/...`, `/storage/emulated/0/...`, `/data/media/0/...`) to counter ZWC leaks.
+pub fn expand_sdcard_views(path: &str) -> Vec<String> {
+    let norm = normalize_path(path);
+    let prefixes = ["/sdcard/", "/storage/emulated/0/", "/data/media/0/"];
+    for p in prefixes {
+        if let Some(rel) = norm.strip_prefix(p) {
+            if !rel.is_empty() {
+                return vec![
+                    format!("/sdcard/{rel}"),
+                    format!("/storage/emulated/0/{rel}"),
+                    format!("/data/media/0/{rel}"),
+                ];
+            }
+        }
+    }
+    vec![norm.to_string()]
+}
+
+/// Scans installed modules under `modules_root` (default `/data/adb/modules`) for Zygisk runtime
+/// and module `.so` libraries suitable for `add_sus_map` hiding (excluding `droidfacker` itself,
+/// which is already managed built-in).
+pub fn scan_zygisk_module_maps(modules_root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(rd) = fs::read_dir(modules_root) else {
+        return found;
+    };
+    for entry in rd.flatten() {
+        let mod_dir = entry.path();
+        if !mod_dir.is_dir() {
+            continue;
+        }
+        if mod_dir.join("disable").exists() || mod_dir.join("remove").exists() {
+            continue;
+        }
+        let mod_id = entry.file_name().to_string_lossy().to_string();
+        if mod_id == "droidfacker" {
+            continue;
+        }
+        // Zygisk runtime libraries (e.g. zygisksu/lib64/lib{zygisk,payload,zn_loader}.so)
+        for sub in ["lib64", "lib"] {
+            let lib_dir = mod_dir.join(sub);
+            if let Ok(libs) = fs::read_dir(&lib_dir) {
+                for lf in libs.flatten() {
+                    let p = lf.path();
+                    let name = lf.file_name().to_string_lossy().to_string();
+                    if p.is_file()
+                        && name.ends_with(".so")
+                        && (name.contains("zygisk")
+                            || name.contains("payload")
+                            || name.contains("zn_loader"))
+                    {
+                        let s = p.to_string_lossy().replace('\\', "/");
+                        if s.len() <= MAX_SUSFS_PATH_LEN {
+                            found.push(s);
+                        }
+                    }
+                }
+            }
+        }
+        // Per-module zygisk/*.so payloads
+        let zyg_dir = mod_dir.join("zygisk");
+        if let Ok(zfiles) = fs::read_dir(&zyg_dir) {
+            for zf in zfiles.flatten() {
+                let p = zf.path();
+                if p.is_file()
+                    && p.extension().and_then(|s| s.to_str()) == Some("so")
+                {
+                    let s = p.to_string_lossy().replace('\\', "/");
+                    if s.len() <= MAX_SUSFS_PATH_LEN {
+                        found.push(s);
+                    }
+                }
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
 /// Parses `/proc/susfs_path` output per `docs/susfs-interface.md`.
 pub fn parse_proc_susfs_path(content: &str) -> Vec<KernelPathEntry> {
     let mut out = Vec::new();
@@ -1908,5 +1989,40 @@ path=/proc/susfs_path  dev=20 ino=4026532987 name=susfs_path  [ours: clear/del r
         assert_eq!(arm_rep.rules[0].state, "saved_active");
         assert!(!arm_rep.rules[0].can_delete_live);
         assert!(arm_rep.rules[0].reboot_to_undo);
+    }
+
+    #[test]
+    fn expands_sdcard_three_mount_views_and_scans_zygisk_maps() {
+        let views = expand_sdcard_views("/sdcard/Android/data/com.example/");
+        assert_eq!(
+            views,
+            vec![
+                "/sdcard/Android/data/com.example",
+                "/storage/emulated/0/Android/data/com.example",
+                "/data/media/0/Android/data/com.example",
+            ]
+        );
+        assert_eq!(
+            expand_sdcard_views("/data/local/tmp/tool"),
+            vec!["/data/local/tmp/tool"]
+        );
+
+        let tmp = std::env::temp_dir().join("df_test_scan_zygisk_maps");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("zygisksu/lib64")).unwrap();
+        fs::write(tmp.join("zygisksu/lib64/libzygisk.so"), b"elf").unwrap();
+        fs::write(tmp.join("zygisksu/lib64/libpayload.so"), b"elf").unwrap();
+        fs::create_dir_all(tmp.join("sample_mod/zygisk")).unwrap();
+        fs::write(tmp.join("sample_mod/zygisk/arm64-v8a.so"), b"elf").unwrap();
+        fs::create_dir_all(tmp.join("droidfacker/zygisk")).unwrap();
+        fs::write(tmp.join("droidfacker/zygisk/x86_64.so"), b"elf").unwrap();
+
+        let scanned = scan_zygisk_module_maps(&tmp);
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(scanned.len(), 3);
+        assert!(scanned.iter().any(|p| p.ends_with("/zygisksu/lib64/libzygisk.so")));
+        assert!(scanned.iter().any(|p| p.ends_with("/zygisksu/lib64/libpayload.so")));
+        assert!(scanned.iter().any(|p| p.ends_with("/sample_mod/zygisk/arm64-v8a.so")));
+        assert!(!scanned.iter().any(|p| p.contains("droidfacker")));
     }
 }

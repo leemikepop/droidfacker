@@ -253,6 +253,7 @@ struct LogsReport {
     state_json: Option<String>,
     zygisk_json: Option<String>,
     susfs_apply_log: Option<String>,
+    susfs_load_log: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -848,6 +849,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 zygisk_json: fs::read_to_string(runtime_dir.join("zygisk.json")).ok(),
                 susfs_apply_log: fs::read_to_string(runtime_dir.join("susfs-apply.log"))
                     .or_else(|_| fs::read_to_string(DEFAULT_SUSFS_APPLY_LOG_PATH))
+                    .ok(),
+                susfs_load_log: fs::read_to_string("/data/adb/modules/susfs_guard_lkm_avd/load.log")
                     .ok(),
             };
             print_out(json, &report, || {

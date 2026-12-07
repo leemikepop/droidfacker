@@ -20,9 +20,9 @@ pub use susfs::{
     UID_UMOUNTED_APP_PROC,
 };
 pub use susfs_rules::{
-    apply_rules_file, builtin_presets, execute_rule_cmd, format_errno, inspect_susfs_live,
-    parse_rule_command, parse_rules_content, proc_advanced_cmd, proc_delete_rule,
-    reconcile_susfs_state, write_rules_atomic, SusfsApplyReport, SusfsCapabilities,
-    SusfsInspectReport, SusfsPreset, SusfsRuleCmd, DEFAULT_SUSFS_APPLY_LOG_PATH,
-    DEFAULT_SUSFS_RULES_PATH,
+    apply_rules_file, builtin_presets, execute_rule_cmd, expand_sdcard_views, format_errno,
+    inspect_susfs_live, parse_rule_command, parse_rules_content, proc_advanced_cmd,
+    proc_delete_rule, reconcile_susfs_state, scan_zygisk_module_maps, write_rules_atomic,
+    SusfsApplyReport, SusfsCapabilities, SusfsInspectReport, SusfsPreset, SusfsRuleCmd,
+    DEFAULT_SUSFS_APPLY_LOG_PATH, DEFAULT_SUSFS_RULES_PATH,
 };

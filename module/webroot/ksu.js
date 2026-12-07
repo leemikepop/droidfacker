@@ -340,8 +340,45 @@ function mockSusfs(args) {
   }
   if (sub === "add" || sub === "adopt") {
     const rule = getOpt(args, "--rule") || "";
-    mockState.susfs.rawLines.push(rule);
+    const expand = args.includes("--expand-sdcard");
+    const m = expand && rule.match(/^(add_sus_path(?:_loop)?)\s+(\/(?:sdcard|storage\/emulated\/0|data\/media\/0)\/(.+))$/);
+    if (m) {
+      const cmdName = m[1];
+      const rel = m[3].replace(/\/+$/, "");
+      for (const p of [`/sdcard/${rel}`, `/storage/emulated/0/${rel}`, `/data/media/0/${rel}`]) {
+        const line = `${cmdName} ${p}`;
+        if (!mockState.susfs.rawLines.includes(line)) mockState.susfs.rawLines.push(line);
+      }
+      return { ok: true, action: sub, applied: args.includes("--apply"), message: `Added 3 storage views for ${rel}.` };
+    }
+    if (!mockState.susfs.rawLines.includes(rule)) mockState.susfs.rawLines.push(rule);
     return { ok: true, action: sub, applied: args.includes("--apply"), message: `Saved rule: ${rule}` };
+  }
+  if (sub === "scan-zygisk-maps") {
+    const sample = [
+      "/data/adb/modules/zygisksu/lib64/libzygisk.so",
+      "/data/adb/modules/zygisksu/lib64/libpayload.so",
+      "/data/adb/modules/zygisksu/lib64/libzn_loader.so",
+    ];
+    const save = args.includes("--save");
+    let added = 0;
+    const candidates = sample.map((p) => {
+      const rule = `add_sus_map ${p}`;
+      const already_saved = mockState.susfs.rawLines.includes(rule);
+      if (save && !already_saved) {
+        mockState.susfs.rawLines.push(rule);
+        added += 1;
+      }
+      return { path: p, rule, already_saved };
+    });
+    return {
+      ok: true,
+      discovered_count: sample.length,
+      added_count: added,
+      applied_count: args.includes("--apply") ? added : 0,
+      candidates,
+      message: save ? `Saved ${added} new Zygisk map rule(s).` : `Found ${sample.length} Zygisk library map candidate(s).`,
+    };
   }
   if (sub === "toggle") {
     const line = Number(getOpt(args, "--line")) - 1;
@@ -508,6 +545,7 @@ function mockDroidfackerd(args) {
       state_json: JSON.stringify({ preview: true }, null, 2),
       zygisk_json: JSON.stringify(mockState.config.zygisk, null, 2),
       susfs_apply_log: JSON.stringify(buildMockSusfsInspect().last_apply, null, 2),
+      susfs_load_log: "[post-fs-data] Loaded susfs_guard_lkm (SUSFS v2.3.0)\n[hooks] post-fs-data\nhook 50-droidfacker.sh: start\nhook 50-droidfacker.sh: exit 0\n",
     };
   }
   throw new Error(`Unsupported mock command: ${args.join(" ")}`);
